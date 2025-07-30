@@ -195,6 +195,10 @@ body {
 .layer-name {
     font-size: 14px;
     font-weight: 500;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .layer-actions {
@@ -241,17 +245,21 @@ body {
 }
 
 .control-group input,
-.control-group select {
+.control-group select,
+.control-group textarea {
     width: 100%;
     padding: 8px 12px;
     border: 1px solid #e2e8f0;
     border-radius: 6px;
     font-size: 14px;
     transition: border-color 0.2s ease;
+    font-family: inherit;
+    resize: vertical;
 }
 
 .control-group input:focus,
-.control-group select:focus {
+.control-group select:focus,
+.control-group textarea:focus {
     outline: none;
     border-color: #3b82f6;
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
@@ -467,6 +475,10 @@ body {
     font-size: 18px;
     border-bottom: 1px solid #e2e8f0;
     cursor: text;
+    border: none;
+    outline: none;
+    width: 100%;
+    word-wrap: break-word;
 }
 
 .section-content {
@@ -477,6 +489,11 @@ body {
     line-height: 1.6;
     min-height: 100px;
     cursor: text;
+    border: none;
+    outline: none;
+    width: 100%;
+    word-wrap: break-word;
+    white-space: pre-wrap;
 }
 
 /* Resize Handles */
@@ -534,11 +551,12 @@ body {
 
 /* Properties Panel */
 .properties-panel {
-    width: 280px;
+    width: 300px;
     background: white;
     border-left: 1px solid #e2e8f0;
     padding: 20px;
     overflow-y: auto;
+    max-height: calc(100vh - 64px);
 }
 
 .panel-title {
@@ -570,11 +588,20 @@ body {
     display: flex;
     gap: 8px;
     margin-bottom: 8px;
+    align-items: center;
 }
 
 .property-row input,
 .property-row select {
     flex: 1;
+}
+
+.property-row label {
+    font-size: 12px;
+    font-weight: 500;
+    color: #64748b;
+    min-width: 60px;
+    white-space: nowrap;
 }
 
 /* Modal */

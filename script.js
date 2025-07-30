@@ -55,9 +55,11 @@ class PosterEditor {
         });
         
         // Poster element selection
-        document.querySelectorAll('.element-btn').forEach(btn => {
-            btn.addEventListener('click', () => this.addPosterElement(btn.dataset.element));
-        });
+        setTimeout(() => {
+            document.querySelectorAll('.element-btn').forEach(btn => {
+                btn.addEventListener('click', () => this.addPosterElement(btn.dataset.element));
+            });
+        }, 100);
         
         // Canvas events
         this.canvas.addEventListener('click', (e) => this.handleCanvasClick(e));
@@ -140,12 +142,22 @@ class PosterEditor {
     }
     
     addPosterElement(elementType) {
-        const elementConfig = this.getPosterElementConfig(elementType);
-        const layer = this.createLayer(elementConfig.type, elementConfig.properties);
-        
-        this.renderLayer(layer);
-        this.selectLayer(layer);
-        this.saveState();
+        try {
+            const elementConfig = this.getPosterElementConfig(elementType);
+            if (!elementConfig) {
+                console.error('Unknown element type:', elementType);
+                return;
+            }
+            
+            const layer = this.createLayer(elementConfig.type, elementConfig.properties);
+            
+            this.renderLayer(layer);
+            this.selectLayer(layer);
+            this.saveState();
+        } catch (error) {
+            console.error('Failed to add poster element:', error);
+            alert('要素の追加に失敗しました。もう一度お試しください。');
+        }
     }
     
     getPosterElementConfig(elementType) {
@@ -187,6 +199,10 @@ class PosterEditor {
                 properties: {
                     heading: '概要',
                     content: '研究の概要をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 230,
                     width: 500,
@@ -198,6 +214,10 @@ class PosterEditor {
                 properties: {
                     heading: '背景',
                     content: '研究の背景をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 450,
                     width: 500,
@@ -209,6 +229,10 @@ class PosterEditor {
                 properties: {
                     heading: '研究の方法',
                     content: '研究手法をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 670,
                     width: 500,
@@ -220,6 +244,10 @@ class PosterEditor {
                 properties: {
                     heading: '結果',
                     content: '研究結果をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 230,
                     width: 500,
@@ -231,6 +259,10 @@ class PosterEditor {
                 properties: {
                     heading: '考察',
                     content: '結果の考察をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 450,
                     width: 500,
@@ -242,6 +274,10 @@ class PosterEditor {
                 properties: {
                     heading: 'まとめ',
                     content: '研究のまとめをここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 670,
                     width: 500,
@@ -253,6 +289,10 @@ class PosterEditor {
                 properties: {
                     heading: '引用参考文献',
                     content: '参考文献をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 890,
                     width: 500,
@@ -264,6 +304,10 @@ class PosterEditor {
                 properties: {
                     heading: '謝辞',
                     content: '謝辞をここに記載してください。',
+                    headingColor: '#ffffff',
+                    headingBackgroundColor: '#3b82f6',
+                    contentColor: '#1e293b',
+                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 890,
                     width: 500,
@@ -301,10 +345,18 @@ class PosterEditor {
     }
     
     createLayer(type, properties) {
+        const nameMap = {
+            'text': 'テキスト',
+            'image': '画像',
+            'title': 'タイトル',
+            'author': '著者',
+            'section': 'セクション'
+        };
+        
         const layer = {
             id: `layer_${++this.layerCounter}`,
             type,
-            name: type === 'text' ? 'テキスト' : '画像',
+            name: properties.heading || nameMap[type] || type,
             visible: true,
             ...properties
         };
@@ -375,8 +427,16 @@ class PosterEditor {
             content.textContent = layer.content;
             content.contentEditable = true;
             
+            // Apply initial styles
+            if (layer.headingColor) heading.style.color = layer.headingColor;
+            if (layer.headingBackgroundColor) heading.style.backgroundColor = layer.headingBackgroundColor;
+            if (layer.contentColor) content.style.color = layer.contentColor;
+            if (layer.contentBackgroundColor) content.style.backgroundColor = layer.contentBackgroundColor;
+            
             heading.addEventListener('input', (e) => {
                 layer.heading = e.target.textContent;
+                layer.name = e.target.textContent || 'セクション';
+                this.updateLayersList();
                 this.saveState();
             });
             
@@ -551,13 +611,27 @@ class PosterEditor {
                         <label>本文</label>
                         <textarea id="sectionContent" rows="4">${layer.content}</textarea>
                     </div>
+                </div>
+                <div class="property-group">
+                    <h4>見出しスタイル</h4>
                     <div class="property-row">
-                        <label>見出し文字色</label>
-                        <input type="color" id="headingColor" value="#ffffff" />
+                        <label>文字色</label>
+                        <input type="color" id="headingColor" value="${layer.headingColor || '#ffffff'}" />
                     </div>
                     <div class="property-row">
-                        <label>本文文字色</label>
-                        <input type="color" id="contentColor" value="#1e293b" />
+                        <label>背景色</label>
+                        <input type="color" id="headingBackgroundColor" value="${layer.headingBackgroundColor || '#3b82f6'}" />
+                    </div>
+                </div>
+                <div class="property-group">
+                    <h4>本文スタイル</h4>
+                    <div class="property-row">
+                        <label>文字色</label>
+                        <input type="color" id="contentColor" value="${layer.contentColor || '#1e293b'}" />
+                    </div>
+                    <div class="property-row">
+                        <label>背景色</label>
+                        <input type="color" id="contentBackgroundColor" value="${layer.contentBackgroundColor || '#f8fafc'}" />
                     </div>
                 </div>
             `;
@@ -693,7 +767,9 @@ class PosterEditor {
         if (sectionHeading) {
             sectionHeading.addEventListener('input', (e) => {
                 layer.heading = e.target.value;
+                layer.name = e.target.value || 'セクション';
                 this.updateLayerElement(layer);
+                this.updateLayersList();
                 this.saveState();
             });
         }
@@ -720,6 +796,24 @@ class PosterEditor {
         if (contentColor) {
             contentColor.addEventListener('change', (e) => {
                 layer.contentColor = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        const headingBackgroundColor = document.getElementById('headingBackgroundColor');
+        if (headingBackgroundColor) {
+            headingBackgroundColor.addEventListener('change', (e) => {
+                layer.headingBackgroundColor = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        const contentBackgroundColor = document.getElementById('contentBackgroundColor');
+        if (contentBackgroundColor) {
+            contentBackgroundColor.addEventListener('change', (e) => {
+                layer.contentBackgroundColor = e.target.value;
                 this.updateLayerElement(layer);
                 this.saveState();
             });
@@ -758,11 +852,17 @@ class PosterEditor {
                 if (layer.headingColor) {
                     heading.style.color = layer.headingColor;
                 }
+                if (layer.headingBackgroundColor) {
+                    heading.style.backgroundColor = layer.headingBackgroundColor;
+                }
             }
             if (content) {
                 content.textContent = layer.content;
                 if (layer.contentColor) {
                     content.style.color = layer.contentColor;
+                }
+                if (layer.contentBackgroundColor) {
+                    content.style.backgroundColor = layer.contentBackgroundColor;
                 }
             }
         }
