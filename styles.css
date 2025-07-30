@@ -263,15 +263,6 @@ body {
     cursor: pointer;
 }
 
-.gradient-controls {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-}
-
-.gradient-controls input[type="color"] {
-    flex: 1;
-}
 
 .size-inputs {
     display: flex;
@@ -280,6 +271,46 @@ body {
 
 .size-inputs input {
     flex: 1;
+}
+
+/* Poster Elements */
+.poster-elements-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+.element-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 8px;
+    border: 1px solid #e2e8f0;
+    background: white;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-align: center;
+    gap: 6px;
+}
+
+.element-btn:hover {
+    background: #f8fafc;
+    border-color: #3b82f6;
+    transform: translateY(-1px);
+}
+
+.element-btn i {
+    color: #3b82f6;
+    font-size: 16px;
+}
+
+.element-btn span {
+    font-size: 11px;
+    color: #64748b;
+    font-weight: 500;
+    line-height: 1.2;
 }
 
 /* Templates */
@@ -316,16 +347,9 @@ body {
     background: white;
 }
 
-.template-preview.event {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-}
-
-.template-preview.sale {
-    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-}
-
-.template-preview.announcement {
-    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+.template-preview.academic {
+    background: #f8fafc;
+    border: 2px solid #3b82f6;
 }
 
 .template-item span {
@@ -405,6 +429,54 @@ body {
     height: 100%;
     object-fit: cover;
     display: block;
+}
+
+/* Academic Poster Elements */
+.poster-element.academic-element {
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.poster-element.title-element,
+.poster-element.author-element {
+    background: #3b82f6;
+    color: white;
+    font-weight: bold;
+    text-align: center;
+    padding: 16px;
+    font-size: 32px;
+    min-height: 80px;
+}
+
+.poster-element.author-element {
+    font-size: 24px;
+    min-height: 60px;
+}
+
+.poster-element.section-element {
+    background: white;
+    border: 1px solid #e2e8f0;
+}
+
+.section-heading {
+    background: #3b82f6;
+    color: white;
+    font-weight: bold;
+    padding: 12px 16px;
+    font-size: 18px;
+    border-bottom: 1px solid #e2e8f0;
+    cursor: text;
+}
+
+.section-content {
+    background: #f8fafc;
+    color: #1e293b;
+    padding: 16px;
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100px;
+    cursor: text;
 }
 
 /* Resize Handles */
@@ -625,6 +697,10 @@ body {
     
     .templates-grid {
         grid-template-columns: 1fr;
+    }
+    
+    .poster-elements-grid {
+        grid-template-columns: 1fr 1fr;
     }
 }
 

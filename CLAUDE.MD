@@ -1,8 +1,8 @@
-# Easy Poster - ポスター作成ツール
+# Easy Poster - 学術ポスター作成ツール
 
 ## 概要
 
-Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツールです。直感的なインターフェースで高品質なポスターを作成できます。
+Easy PosterはGitHub Pagesで動作するWebベースの学術ポスター作成ツールです。研究発表用のポスターを直感的に作成できます。
 
 ## 技術仕様
 
@@ -19,9 +19,36 @@ Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツー
 
 ## 実装済み機能
 
-### 1. テキスト要素
+### 1. 学術ポスター要素
 ```javascript
-// テキストレイヤーの機能
+// 学術ポスター専用要素
+const posterElements = {
+  title: "ポスタータイトル（青背景・白文字・太字）",
+  author: "著者名（青背景・白文字・太字）",
+  abstract: "概要（見出し+本文構造）",
+  background: "背景（見出し+本文構造）",
+  method: "研究の方法（見出し+本文構造）",
+  results: "結果（見出し+本文構造）",
+  discussion: "考察（見出し+本文構造）",
+  conclusion: "まとめ（見出し+本文構造）",
+  references: "引用参考文献（見出し+本文構造）",
+  acknowledgments: "謝辞（見出し+本文構造）"
+};
+```
+
+### 2. 構造化要素デザイン
+```javascript
+// セクション要素の構造
+- 見出し: 青背景（#3b82f6）+ 白文字 + 太字
+- 本文: 灰色背景（#f8fafc）+ 黒文字
+- 見出しテキスト: 編集可能
+- 本文テキスト: 編集可能
+- 文字色: カスタマイズ可能
+```
+
+### 3. テキスト要素
+```javascript
+// 基本テキスト機能
 - 日本語フォント対応（Noto Sans JP）
 - フォントサイズ、色、配置調整
 - インライン編集
@@ -30,7 +57,7 @@ Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツー
 - テキスト配置（左揃え、中央揃え、右揃え）
 ```
 
-### 2. 画像要素
+### 4. 画像要素
 ```javascript
 // 画像機能
 - 対応形式: jpg, png, gif, webp
@@ -39,7 +66,7 @@ Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツー
 - オブジェクトフィット: cover
 ```
 
-### 3. レイヤー管理
+### 5. レイヤー管理
 ```javascript
 // レイヤーシステム
 - レイヤー一覧表示
@@ -49,18 +76,15 @@ Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツー
 - Z-index による重ね順
 ```
 
-### 4. 背景設定
+### 6. 背景設定
 ```javascript
-// 背景オプション
+// 背景オプション（シンプル化）
 const backgroundOptions = {
-  solid: "単色背景",
-  linear: "線形グラデーション", 
-  radial: "放射状グラデーション"
+  solid: "単色背景のみ"
 };
 
 // カラーピッカー対応
-- メインカラー選択
-- グラデーション2色選択
+- 背景色選択
 ```
 
 ### 5. キャンバス操作
@@ -84,13 +108,11 @@ const canvasSizes = {
 };
 ```
 
-### 7. テンプレート
+### 9. テンプレート
 ```javascript
 const templates = {
   blank: "空白キャンバス",
-  event: "イベント用（紫グラデーション）",
-  sale: "セール用（ピンクグラデーション）", 
-  announcement: "お知らせ用（ブルーグラデーション）"
+  academic: "学術ポスター（タイトル+著者セット）"
 };
 ```
 
@@ -138,6 +160,7 @@ const shortcuts = {
 ### サイドバー（左）
 - レイヤー管理
 - 要素追加（テキスト、画像）
+- 学術ポスター要素追加
 - 背景設定
 - キャンバスサイズ設定
 - テンプレート選択
@@ -150,6 +173,8 @@ const shortcuts = {
 - 選択要素のプロパティ編集
 - 位置・サイズ調整
 - テキスト詳細設定
+- セクション見出し・本文編集
+- 文字色カスタマイズ
 
 ## データ構造
 
@@ -157,7 +182,7 @@ const shortcuts = {
 // レイヤー構造
 interface Layer {
   id: string;           // 一意識別子
-  type: 'text' | 'image';
+  type: 'text' | 'image' | 'title' | 'author' | 'section';
   name: string;         // 表示名
   visible: boolean;     // 表示フラグ
   x: number;           // X座標
@@ -172,6 +197,13 @@ interface Layer {
   fontWeight?: string;
   color?: string;
   textAlign?: string;
+  backgroundColor?: string;
+  
+  // セクション固有
+  heading?: string;
+  content?: string;
+  headingColor?: string;
+  contentColor?: string;
   
   // 画像固有
   src?: string;
@@ -247,9 +279,12 @@ easy-poster/
 
 1. GitHub Pagesでデプロイ
 2. ブラウザでアクセス
-3. テンプレート選択またはテキスト/画像追加
-4. プロパティ調整
-5. PNG/JPEG/PDFでエクスポート
+3. 学術ポスターテンプレート選択
+4. ポスター要素（タイトル、著者、概要等）を追加
+5. 見出しと本文を編集
+6. 文字色・背景色を調整
+7. 画像を必要に応じて追加
+8. PNG/JPEG/PDFでエクスポート
 
 ## 今後の拡張可能性
 

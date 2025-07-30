@@ -36,9 +36,6 @@ class PosterEditor {
         
         // Background controls
         document.getElementById('bgColor').addEventListener('change', (e) => this.updateBackground());
-        document.getElementById('gradientType').addEventListener('change', (e) => this.toggleGradientControls());
-        document.getElementById('gradientColor1').addEventListener('change', (e) => this.updateBackground());
-        document.getElementById('gradientColor2').addEventListener('change', (e) => this.updateBackground());
         
         // Size controls
         document.getElementById('posterSize').addEventListener('change', (e) => this.updateCanvasSize());
@@ -55,6 +52,11 @@ class PosterEditor {
         // Template selection
         document.querySelectorAll('.template-item').forEach(item => {
             item.addEventListener('click', () => this.applyTemplate(item.dataset.template));
+        });
+        
+        // Poster element selection
+        document.querySelectorAll('.element-btn').forEach(btn => {
+            btn.addEventListener('click', () => this.addPosterElement(btn.dataset.element));
         });
         
         // Canvas events
@@ -112,29 +114,9 @@ class PosterEditor {
         }
     }
     
-    toggleGradientControls() {
-        const gradientType = document.getElementById('gradientType').value;
-        const gradientControls = document.getElementById('gradientControls');
-        gradientControls.style.display = gradientType === 'none' ? 'none' : 'block';
-        this.updateBackground();
-    }
-    
     updateBackground() {
         const bgColor = document.getElementById('bgColor').value;
-        const gradientType = document.getElementById('gradientType').value;
-        
-        if (gradientType === 'none') {
-            this.canvas.style.background = bgColor;
-        } else {
-            const color1 = document.getElementById('gradientColor1').value;
-            const color2 = document.getElementById('gradientColor2').value;
-            
-            if (gradientType === 'linear') {
-                this.canvas.style.background = `linear-gradient(135deg, ${color1}, ${color2})`;
-            } else if (gradientType === 'radial') {
-                this.canvas.style.background = `radial-gradient(circle, ${color1}, ${color2})`;
-            }
-        }
+        this.canvas.style.background = bgColor;
         this.saveState();
     }
     
@@ -155,6 +137,142 @@ class PosterEditor {
         this.renderLayer(layer);
         this.selectLayer(layer);
         this.saveState();
+    }
+    
+    addPosterElement(elementType) {
+        const elementConfig = this.getPosterElementConfig(elementType);
+        const layer = this.createLayer(elementConfig.type, elementConfig.properties);
+        
+        this.renderLayer(layer);
+        this.selectLayer(layer);
+        this.saveState();
+    }
+    
+    getPosterElementConfig(elementType) {
+        const configs = {
+            title: {
+                type: 'title',
+                properties: {
+                    text: 'ポスタータイトル',
+                    fontSize: 36,
+                    fontFamily: 'Noto Sans JP',
+                    fontWeight: 'bold',
+                    color: '#ffffff',
+                    textAlign: 'center',
+                    x: 50,
+                    y: 50,
+                    width: 500,
+                    height: 80,
+                    backgroundColor: '#3b82f6'
+                }
+            },
+            author: {
+                type: 'author',
+                properties: {
+                    text: '著者名',
+                    fontSize: 24,
+                    fontFamily: 'Noto Sans JP',
+                    fontWeight: 'bold',
+                    color: '#ffffff',
+                    textAlign: 'center',
+                    x: 50,
+                    y: 150,
+                    width: 500,
+                    height: 60,
+                    backgroundColor: '#3b82f6'
+                }
+            },
+            abstract: {
+                type: 'section',
+                properties: {
+                    heading: '概要',
+                    content: '研究の概要をここに記載してください。',
+                    x: 50,
+                    y: 230,
+                    width: 500,
+                    height: 200
+                }
+            },
+            background: {
+                type: 'section',
+                properties: {
+                    heading: '背景',
+                    content: '研究の背景をここに記載してください。',
+                    x: 50,
+                    y: 450,
+                    width: 500,
+                    height: 200
+                }
+            },
+            method: {
+                type: 'section',
+                properties: {
+                    heading: '研究の方法',
+                    content: '研究手法をここに記載してください。',
+                    x: 50,
+                    y: 670,
+                    width: 500,
+                    height: 200
+                }
+            },
+            results: {
+                type: 'section',
+                properties: {
+                    heading: '結果',
+                    content: '研究結果をここに記載してください。',
+                    x: 580,
+                    y: 230,
+                    width: 500,
+                    height: 200
+                }
+            },
+            discussion: {
+                type: 'section',
+                properties: {
+                    heading: '考察',
+                    content: '結果の考察をここに記載してください。',
+                    x: 580,
+                    y: 450,
+                    width: 500,
+                    height: 200
+                }
+            },
+            conclusion: {
+                type: 'section',
+                properties: {
+                    heading: 'まとめ',
+                    content: '研究のまとめをここに記載してください。',
+                    x: 580,
+                    y: 670,
+                    width: 500,
+                    height: 200
+                }
+            },
+            references: {
+                type: 'section',
+                properties: {
+                    heading: '引用参考文献',
+                    content: '参考文献をここに記載してください。',
+                    x: 50,
+                    y: 890,
+                    width: 500,
+                    height: 150
+                }
+            },
+            acknowledgments: {
+                type: 'section',
+                properties: {
+                    heading: '謝辞',
+                    content: '謝辞をここに記載してください。',
+                    x: 580,
+                    y: 890,
+                    width: 500,
+                    height: 150
+                }
+            }
+        };
+        
+        return configs[elementType] || configs.abstract;
     }
     
     triggerImageUpload() {
@@ -229,6 +347,46 @@ class PosterEditor {
             img.style.height = '100%';
             img.style.objectFit = 'cover';
             element.appendChild(img);
+        } else if (layer.type === 'title' || layer.type === 'author') {
+            element.classList.add('academic-element', `${layer.type}-element`);
+            element.textContent = layer.text;
+            element.style.fontSize = layer.fontSize + 'px';
+            element.style.fontFamily = layer.fontFamily;
+            element.style.fontWeight = layer.fontWeight;
+            element.style.color = layer.color;
+            element.style.textAlign = layer.textAlign;
+            element.style.backgroundColor = layer.backgroundColor;
+            element.contentEditable = true;
+            
+            element.addEventListener('input', (e) => {
+                layer.text = e.target.textContent;
+                this.saveState();
+            });
+        } else if (layer.type === 'section') {
+            element.classList.add('academic-element', 'section-element');
+            
+            const heading = document.createElement('div');
+            heading.className = 'section-heading';
+            heading.textContent = layer.heading;
+            heading.contentEditable = true;
+            
+            const content = document.createElement('div');
+            content.className = 'section-content';
+            content.textContent = layer.content;
+            content.contentEditable = true;
+            
+            heading.addEventListener('input', (e) => {
+                layer.heading = e.target.textContent;
+                this.saveState();
+            });
+            
+            content.addEventListener('input', (e) => {
+                layer.content = e.target.textContent;
+                this.saveState();
+            });
+            
+            element.appendChild(heading);
+            element.appendChild(content);
         }
         
         this.canvas.appendChild(element);
@@ -341,10 +499,10 @@ class PosterEditor {
         const layer = this.selectedLayer;
         let html = '';
         
-        if (layer.type === 'text') {
+        if (layer.type === 'text' || layer.type === 'title' || layer.type === 'author') {
             html = `
                 <div class="property-group">
-                    <h4>テキスト</h4>
+                    <h4>${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者'}</h4>
                     <div class="control-group">
                         <label>内容</label>
                         <input type="text" id="textContent" value="${layer.text}" />
@@ -372,6 +530,34 @@ class PosterEditor {
                             <option value="center" ${layer.textAlign === 'center' ? 'selected' : ''}>中央揃え</option>
                             <option value="right" ${layer.textAlign === 'right' ? 'selected' : ''}>右揃え</option>
                         </select>
+                    </div>
+                    ${layer.backgroundColor ? `
+                    <div class="control-group">
+                        <label>背景色</label>
+                        <input type="color" id="backgroundColor" value="${layer.backgroundColor}" />
+                    </div>
+                    ` : ''}
+                </div>
+            `;
+        } else if (layer.type === 'section') {
+            html = `
+                <div class="property-group">
+                    <h4>セクション</h4>
+                    <div class="control-group">
+                        <label>見出し</label>
+                        <input type="text" id="sectionHeading" value="${layer.heading}" />
+                    </div>
+                    <div class="control-group">
+                        <label>本文</label>
+                        <textarea id="sectionContent" rows="4">${layer.content}</textarea>
+                    </div>
+                    <div class="property-row">
+                        <label>見出し文字色</label>
+                        <input type="color" id="headingColor" value="#ffffff" />
+                    </div>
+                    <div class="property-row">
+                        <label>本文文字色</label>
+                        <input type="color" id="contentColor" value="#1e293b" />
                     </div>
                 </div>
             `;
@@ -491,6 +677,53 @@ class PosterEditor {
                 this.saveState();
             });
         }
+        
+        // Background color
+        const backgroundColor = document.getElementById('backgroundColor');
+        if (backgroundColor) {
+            backgroundColor.addEventListener('change', (e) => {
+                layer.backgroundColor = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        // Section properties
+        const sectionHeading = document.getElementById('sectionHeading');
+        if (sectionHeading) {
+            sectionHeading.addEventListener('input', (e) => {
+                layer.heading = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        const sectionContent = document.getElementById('sectionContent');
+        if (sectionContent) {
+            sectionContent.addEventListener('input', (e) => {
+                layer.content = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        const headingColor = document.getElementById('headingColor');
+        if (headingColor) {
+            headingColor.addEventListener('change', (e) => {
+                layer.headingColor = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
+        
+        const contentColor = document.getElementById('contentColor');
+        if (contentColor) {
+            contentColor.addEventListener('change', (e) => {
+                layer.contentColor = e.target.value;
+                this.updateLayerElement(layer);
+                this.saveState();
+            });
+        }
     }
     
     updateLayerElement(layer) {
@@ -509,6 +742,29 @@ class PosterEditor {
             element.style.fontWeight = layer.fontWeight;
             element.style.color = layer.color;
             element.style.textAlign = layer.textAlign;
+        } else if (layer.type === 'title' || layer.type === 'author') {
+            element.textContent = layer.text;
+            element.style.fontSize = layer.fontSize + 'px';
+            element.style.fontFamily = layer.fontFamily;
+            element.style.fontWeight = layer.fontWeight;
+            element.style.color = layer.color;
+            element.style.textAlign = layer.textAlign;
+            element.style.backgroundColor = layer.backgroundColor;
+        } else if (layer.type === 'section') {
+            const heading = element.querySelector('.section-heading');
+            const content = element.querySelector('.section-content');
+            if (heading) {
+                heading.textContent = layer.heading;
+                if (layer.headingColor) {
+                    heading.style.color = layer.headingColor;
+                }
+            }
+            if (content) {
+                content.textContent = layer.content;
+                if (layer.contentColor) {
+                    content.style.color = layer.contentColor;
+                }
+            }
         }
     }
     
@@ -659,43 +915,12 @@ class PosterEditor {
         this.clearCanvas();
         
         switch (templateName) {
-            case 'event':
-                this.canvas.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
-                this.addTextLayer();
-                this.selectedLayer.text = 'イベント開催';
-                this.selectedLayer.fontSize = 48;
-                this.selectedLayer.color = '#ffffff';
-                this.selectedLayer.fontWeight = 'bold';
-                this.selectedLayer.x = 50;
-                this.selectedLayer.y = 100;
-                this.selectedLayer.width = 500;
-                this.updateLayerElement(this.selectedLayer);
-                break;
-                
-            case 'sale':
-                this.canvas.style.background = 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)';
-                this.addTextLayer();
-                this.selectedLayer.text = 'SALE';
-                this.selectedLayer.fontSize = 64;
-                this.selectedLayer.color = '#ffffff';
-                this.selectedLayer.fontWeight = 'bold';
-                this.selectedLayer.x = 200;
-                this.selectedLayer.y = 150;
-                this.selectedLayer.width = 200;
-                this.updateLayerElement(this.selectedLayer);
-                break;
-                
-            case 'announcement':
-                this.canvas.style.background = 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)';
-                this.addTextLayer();
-                this.selectedLayer.text = 'お知らせ';
-                this.selectedLayer.fontSize = 36;
-                this.selectedLayer.color = '#ffffff';
-                this.selectedLayer.fontWeight = 'bold';
-                this.selectedLayer.x = 100;
-                this.selectedLayer.y = 120;
-                this.selectedLayer.width = 400;
-                this.updateLayerElement(this.selectedLayer);
+            case 'academic':
+                this.canvas.style.background = '#ffffff';
+                // Add title
+                this.addPosterElement('title');
+                // Add author with slight delay to ensure proper layering
+                setTimeout(() => this.addPosterElement('author'), 50);
                 break;
                 
             default:

@@ -62,18 +62,6 @@
                             <label>背景色</label>
                             <input type="color" id="bgColor" value="#ffffff">
                         </div>
-                        <div class="control-group">
-                            <label>グラデーション</label>
-                            <select id="gradientType">
-                                <option value="none">なし</option>
-                                <option value="linear">線形</option>
-                                <option value="radial">放射状</option>
-                            </select>
-                        </div>
-                        <div class="gradient-controls" id="gradientControls" style="display: none;">
-                            <input type="color" id="gradientColor1" value="#ffffff">
-                            <input type="color" id="gradientColor2" value="#000000">
-                        </div>
                     </div>
                 </div>
 
@@ -102,6 +90,55 @@
 
                 <div class="sidebar-section">
                     <h3 class="sidebar-title">
+                        <i class="fas fa-clipboard-list"></i>
+                        ポスター要素
+                    </h3>
+                    <div class="poster-elements-grid">
+                        <button class="element-btn" data-element="title">
+                            <i class="fas fa-heading"></i>
+                            <span>タイトル</span>
+                        </button>
+                        <button class="element-btn" data-element="author">
+                            <i class="fas fa-user"></i>
+                            <span>著者</span>
+                        </button>
+                        <button class="element-btn" data-element="abstract">
+                            <i class="fas fa-file-text"></i>
+                            <span>概要</span>
+                        </button>
+                        <button class="element-btn" data-element="background">
+                            <i class="fas fa-info-circle"></i>
+                            <span>背景</span>
+                        </button>
+                        <button class="element-btn" data-element="method">
+                            <i class="fas fa-cogs"></i>
+                            <span>研究の方法</span>
+                        </button>
+                        <button class="element-btn" data-element="results">
+                            <i class="fas fa-chart-bar"></i>
+                            <span>結果</span>
+                        </button>
+                        <button class="element-btn" data-element="discussion">
+                            <i class="fas fa-comments"></i>
+                            <span>考察</span>
+                        </button>
+                        <button class="element-btn" data-element="conclusion">
+                            <i class="fas fa-flag-checkered"></i>
+                            <span>まとめ</span>
+                        </button>
+                        <button class="element-btn" data-element="references">
+                            <i class="fas fa-book"></i>
+                            <span>引用参考文献</span>
+                        </button>
+                        <button class="element-btn" data-element="acknowledgments">
+                            <i class="fas fa-heart"></i>
+                            <span>謝辞</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="sidebar-section">
+                    <h3 class="sidebar-title">
                         <i class="fas fa-th-large"></i>
                         テンプレート
                     </h3>
@@ -110,17 +147,9 @@
                             <div class="template-preview blank"></div>
                             <span>空白</span>
                         </div>
-                        <div class="template-item" data-template="event">
-                            <div class="template-preview event"></div>
-                            <span>イベント</span>
-                        </div>
-                        <div class="template-item" data-template="sale">
-                            <div class="template-preview sale"></div>
-                            <span>セール</span>
-                        </div>
-                        <div class="template-item" data-template="announcement">
-                            <div class="template-preview announcement"></div>
-                            <span>お知らせ</span>
+                        <div class="template-item" data-template="academic">
+                            <div class="template-preview academic"></div>
+                            <span>学術ポスター</span>
                         </div>
                     </div>
                 </div>
