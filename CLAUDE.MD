@@ -1,428 +1,279 @@
-ポスター作成ツール開発指南書
-目次
+# Easy Poster - ポスター作成ツール
 
-はじめに
-設計思想
-必須機能仕様
-推奨追加機能
-デザインシステム
-技術仕様
-実装ガイドライン
-ベストプラクティス
+## 概要
 
-はじめに
-本指南書は、学術発表や展示会などで使用される高品質なポスターを直感的に作成できるWebアプリケーションの開発ガイドです。ユーザーがデザインの専門知識なしにプロフェッショナルなポスターを作成できることを目標とします。
-開発目標
+Easy PosterはGitHub Pagesで動作するWebベースのポスター作成ツールです。直感的なインターフェースで高品質なポスターを作成できます。
 
-直感的な操作性: ドラッグ&ドロップ、リアルタイムプレビュー
-デザイン品質: プロのデザイン原則を自動適用
-効率性: テンプレートとスマートガイドによる迅速な作成
-柔軟性: カスタマイズ可能でありながら統一感を保持
+## 技術仕様
 
-設計思想
-ユーザー中心設計
-初心者 → ガイド付きモード → テンプレート選択 → 自動レイアウト
-中級者 → セミカスタムモード → 部分的な編集 → デザイン提案
-上級者 → フルカスタムモード → 詳細な調整 → 自由編集
-デザイン原則
+### フロントエンド
+- **HTML5**: セマンティックマークアップ
+- **CSS3**: モダンUI、レスポンシブデザイン  
+- **JavaScript ES6+**: クラスベース設計
 
-視覚的階層: タイトル > 見出し > 本文の明確な区別
-余白の活用: 適切な余白による読みやすさの確保
-色彩調和: 配色理論に基づいた自動配色
-一貫性: 要素間の統一感
+### 外部ライブラリ
+- **html2canvas**: 画像エクスポート
+- **jsPDF**: PDF生成
+- **Font Awesome**: アイコン
+- **Google Fonts**: Noto Sans JP, Inter
 
-必須機能仕様
-1. レイアウト設定
-用紙方向
-javascriptconst orientationOptions = {
-  portrait: { label: "縦向き", ratio: 1/1.414 },  // A系列比率
-  landscape: { label: "横向き", ratio: 1.414/1 }
+## 実装済み機能
+
+### 1. テキスト要素
+```javascript
+// テキストレイヤーの機能
+- 日本語フォント対応（Noto Sans JP）
+- フォントサイズ、色、配置調整
+- インライン編集
+- フォントファミリー選択（Noto Sans JP, Inter, serif, monospace）
+- フォントウェイト（標準、太字）
+- テキスト配置（左揃え、中央揃え、右揃え）
+```
+
+### 2. 画像要素
+```javascript
+// 画像機能
+- 対応形式: jpg, png, gif, webp
+- ドラッグ&ドロップ対応
+- リサイズ、位置調整
+- オブジェクトフィット: cover
+```
+
+### 3. レイヤー管理
+```javascript
+// レイヤーシステム
+- レイヤー一覧表示
+- 表示/非表示切り替え
+- レイヤー削除
+- 選択状態管理
+- Z-index による重ね順
+```
+
+### 4. 背景設定
+```javascript
+// 背景オプション
+const backgroundOptions = {
+  solid: "単色背景",
+  linear: "線形グラデーション", 
+  radial: "放射状グラデーション"
 };
-カラム設定
-javascriptconst columnOptions = {
-  single: { 
-    columns: 1, 
-    gap: 0,
-    description: "シンプルで読みやすいレイアウト"
-  },
-  double: { 
-    columns: 2, 
-    gap: 20,  // mm単位
-    description: "情報量を増やしつつ整理されたレイアウト"
-  },
-  triple: { 
-    columns: 3, 
-    gap: 15,
-    description: "多くの情報を効率的に配置"
-  }
+
+// カラーピッカー対応
+- メインカラー選択
+- グラデーション2色選択
+```
+
+### 5. キャンバス操作
+```javascript
+// キャンバス機能
+- ズームイン/アウト（0.3x - 3x）
+- 画面フィット
+- ドラッグによる要素移動
+- リサイズハンドル（8方向）
+- 選択状態の視覚フィードバック
+```
+
+### 6. サイズ設定
+```javascript
+const canvasSizes = {
+  a4: { width: 595, height: 842 },      // A4サイズ
+  a3: { width: 842, height: 1191 },     // A3サイズ  
+  letter: { width: 612, height: 792 },  // Letterサイズ
+  square: { width: 400, height: 400 },  // 正方形
+  custom: "カスタムサイズ"               // 自由設定
 };
-2. 構成要素
-必須要素
-yamltitle:
-  type: "text"
-  columns: 1  # 固定
-  style:
-    fontSize: "48-72pt"  # 用紙サイズに応じて自動調整
-    fontWeight: "bold"
-    alignment: "center"
-    
-affiliation:
-  type: "text"
-  columns: 1  # 固定
-  style:
-    fontSize: "18-24pt"
-    alignment: "center"
-    
-abstract:
-  type: "text"
-  optional: true
-  columns: "inherit"  # 本文のカラム設定を継承
-  style:
-    background: "light"
-    padding: "20mm"
-3. カラーシステム
-ベースカラー選択
-javascriptconst colorSchemes = {
-  academic: {
-    primary: "#003366",    // 紺色
-    secondary: "#F0F4F8",  // 薄いグレー
-    accent: "#FF6B6B",     // アクセント赤
-    text: "#2D3748"
-  },
-  modern: {
-    primary: "#7C3AED",    // 紫
-    secondary: "#F3F4F6",  // ライトグレー
-    accent: "#10B981",     // 緑
-    text: "#1F2937"
-  },
-  // 他のカラースキーム...
+```
+
+### 7. テンプレート
+```javascript
+const templates = {
+  blank: "空白キャンバス",
+  event: "イベント用（紫グラデーション）",
+  sale: "セール用（ピンクグラデーション）", 
+  announcement: "お知らせ用（ブルーグラデーション）"
 };
-自動色分け機能
-javascriptconst autoColorAssignment = {
-  heading: {
-    background: "primary",
-    text: "white",
-    padding: "10mm 15mm"
-  },
-  content: {
-    background: "secondary",
-    text: "text",
-    padding: "15mm"
-  }
+```
+
+### 8. エクスポート機能
+```javascript
+const exportFormats = {
+  png: "PNG画像",
+  jpg: "JPEG画像", 
+  pdf: "PDFファイル"
 };
-4. 出力機能
-PowerPoint出力
-javascriptconst exportOptions = {
-  A4: {
-    width: 210,   // mm
-    height: 297,  // mm
-    dpi: 300
-  },
-  A0: {
-    width: 841,   // mm
-    height: 1189, // mm
-    dpi: 150      // 大判用に解像度調整
-  }
+
+const qualityOptions = {
+  low: "72 DPI",
+  medium: "150 DPI",
+  high: "300 DPI"
 };
-5. 画像挿入機能
-画像処理
-javascriptconst imageFeatures = {
-  upload: {
-    formats: ["jpg", "png", "svg", "webp"],
-    maxSize: "10MB",
-    compression: "automatic"
-  },
-  editing: {
-    crop: true,
-    resize: true,
-    filters: ["brightness", "contrast", "grayscale"],
-    shapes: ["rectangle", "circle", "custom"]
-  },
-  placement: {
-    snap: true,
-    align: ["top", "middle", "bottom", "distribute"],
-    wrap: ["inline", "float", "behind"]
-  }
+```
+
+### 9. 操作履歴
+```javascript
+// 履歴管理
+- 元に戻す/やり直し機能
+- 最大50操作の履歴保存
+- 状態の自動保存
+- キーボードショートカット（Ctrl+Z, Ctrl+Y）
+```
+
+### 10. キーボードショートカット
+```javascript
+const shortcuts = {
+  "Ctrl+Z": "元に戻す",
+  "Ctrl+Shift+Z": "やり直し", 
+  "Ctrl+Y": "やり直し",
+  "Delete": "選択要素を削除"
 };
-推奨追加機能
-1. スマートレイアウト
-javascriptconst smartLayout = {
-  // 黄金比に基づく自動配置
-  goldenRatio: {
-    enabled: true,
-    ratio: 1.618
-  },
+```
+
+## UI構成
+
+### ヘッダー
+- ロゴ・タイトル
+- プレビューボタン
+- エクスポートボタン
+
+### サイドバー（左）
+- レイヤー管理
+- 要素追加（テキスト、画像）
+- 背景設定
+- キャンバスサイズ設定
+- テンプレート選択
+
+### メインエリア
+- キャンバス表示
+- ズーム・操作ツール
+
+### プロパティパネル（右）
+- 選択要素のプロパティ編集
+- 位置・サイズ調整
+- テキスト詳細設定
+
+## データ構造
+
+```javascript
+// レイヤー構造
+interface Layer {
+  id: string;           // 一意識別子
+  type: 'text' | 'image';
+  name: string;         // 表示名
+  visible: boolean;     // 表示フラグ
+  x: number;           // X座標
+  y: number;           // Y座標  
+  width: number;       // 幅
+  height: number;      // 高さ
   
-  // コンテンツ量に応じた自動調整
-  autoAdjust: {
-    fontSize: true,
-    spacing: true,
-    columns: true
-  },
+  // テキスト固有
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: string;
+  color?: string;
+  textAlign?: string;
   
-  // 視線誘導パス
-  readingPath: {
-    suggest: true,
-    highlight: true
-  }
-};
-2. テンプレートライブラリ
-javascriptconst templates = {
-  academic: [
-    "研究発表用",
-    "学会ポスター",
-    "卒業研究"
-  ],
-  business: [
-    "製品紹介",
-    "イベント告知",
-    "企業説明"
-  ],
-  creative: [
-    "アート展示",
-    "デザイン作品",
-    "写真展"
-  ]
-};
-3. インタラクティブ要素
-javascriptconst interactiveElements = {
-  qrCode: {
-    generate: true,
-    types: ["url", "pdf", "video"],
-    position: "smart"  // 自動的に最適な位置に配置
-  },
-  
-  animations: {
-    preview: true,
-    export: "gif",
-    types: ["fade", "slide", "zoom"]
-  }
-};
-4. アクセシビリティ機能
-javascriptconst accessibility = {
-  colorBlindMode: {
-    simulate: ["protanopia", "deuteranopia", "tritanopia"],
-    suggest: true
-  },
-  
-  readability: {
-    contrastChecker: true,
-    fontSizeValidator: true,
-    spacingOptimizer: true
-  }
-};
-5. コラボレーション機能
-javascriptconst collaboration = {
-  realtime: {
-    enabled: true,
-    maxUsers: 5
-  },
-  
-  comments: {
-    inline: true,
-    threads: true,
-    resolve: true
-  },
-  
-  version: {
-    autoSave: true,
-    history: 30,  // 日数
-    compare: true
-  }
-};
-デザインシステム
-タイポグラフィ
-css/* 見出しフォント階層 */
-.poster-h1 { 
-  font-size: clamp(48pt, 8vw, 72pt);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  // 画像固有
+  src?: string;
 }
 
-.poster-h2 { 
-  font-size: clamp(36pt, 6vw, 48pt);
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+// アプリ状態
+interface AppState {
+  layers: Layer[];
+  selectedLayer: Layer | null;
+  layerCounter: number;
+  history: State[];
+  historyIndex: number;
+  zoom: number;
+}
+```
+
+## レスポンシブ対応
+
+```css
+/* ブレークポイント */
+@media (max-width: 1024px) {
+  /* タブレット表示 */
+  .main-content { flex-direction: column; }
+  .sidebar, .properties-panel { height: 200px; }
+  .canvas { transform: scale(0.7); }
 }
 
-.poster-body { 
-  font-size: clamp(14pt, 2vw, 20pt);
-  line-height: 1.6;
-  letter-spacing: 0;
+@media (max-width: 768px) {
+  /* モバイル表示 */
+  .header-content { flex-direction: column; }
+  .canvas { transform: scale(0.5); }
+  .templates-grid { grid-template-columns: 1fr; }
 }
-グリッドシステム
-css/* 12カラムグリッド */
-.poster-grid {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: var(--grid-gap, 20px);
-  padding: var(--poster-margin, 40px);
-}
+```
 
-/* レスポンシブブレークポイント */
-@media print {
-  .poster-grid {
-    gap: 15mm;
-    padding: 25mm;
-  }
-}
-デザイントークン
-javascriptconst designTokens = {
-  spacing: {
-    xs: 4,    // mm
-    sm: 8,
-    md: 16,
-    lg: 24,
-    xl: 32,
-    xxl: 48
-  },
-  
-  borderRadius: {
-    none: 0,
-    sm: 2,
-    md: 4,
-    lg: 8,
-    full: 9999
-  },
-  
-  shadow: {
-    sm: "0 1px 2px rgba(0,0,0,0.05)",
-    md: "0 4px 6px rgba(0,0,0,0.1)",
-    lg: "0 10px 15px rgba(0,0,0,0.15)"
-  }
-};
-技術仕様
-推奨技術スタック
-yamlfrontend:
-  framework: "React/Vue/Svelte"
-  styling: "Tailwind CSS + CSS Modules"
-  state: "Redux/Pinia/Zustand"
-  canvas: "Fabric.js or Konva.js"
+## GitHub Pages対応
 
-backend:
-  runtime: "Node.js"
-  framework: "Express/Fastify"
-  database: "PostgreSQL + Redis"
-  
-export:
-  pdf: "Puppeteer or jsPDF"
-  pptx: "PptxGenJS"
-  image: "Canvas API"
-データ構造
-typescriptinterface Poster {
-  id: string;
-  metadata: {
-    title: string;
-    created: Date;
-    modified: Date;
-    version: number;
-  };
-  
-  settings: {
-    orientation: 'portrait' | 'landscape';
-    size: 'A4' | 'A0';
-    columns: 1 | 2 | 3;
-    colorScheme: ColorScheme;
-  };
-  
-  elements: Element[];
-  layout: LayoutGrid;
-}
+- **静的ファイルのみ**: サーバーサイド処理不要
+- **CDN利用**: 外部ライブラリはCDNから読み込み
+- **HTTPS対応**: セキュアな配信
+- **クロスブラウザ**: モダンブラウザ対応
 
-interface Element {
-  id: string;
-  type: 'text' | 'image' | 'shape' | 'chart';
-  position: { x: number; y: number; z: number };
-  size: { width: number; height: number };
-  style: StyleProperties;
-  content: any;
-}
-実装ガイドライン
-1. パフォーマンス最適化
-javascript// 仮想スクロール実装
-const VirtualCanvas = {
-  renderOnlyVisible: true,
-  bufferSize: 2,  // 画面外の余裕
-  lazyLoad: true
-};
+## ファイル構成
 
-// デバウンス処理
-const debouncedUpdate = debounce((changes) => {
-  updatePoster(changes);
-}, 300);
-2. エラーハンドリング
-javascriptconst errorBoundary = {
-  recovery: {
-    autoSave: true,
-    showNotification: true,
-    fallbackUI: true
-  },
-  
-  validation: {
-    realtime: true,
-    hints: true,
-    autoCorrect: false  // ユーザーの意図を尊重
-  }
-};
-3. 国際化対応
-javascriptconst i18n = {
-  languages: ['ja', 'en', 'zh', 'ko'],
-  
-  formatting: {
-    date: 'locale',
-    number: 'locale',
-    currency: 'locale'
-  },
-  
-  rtl: {
-    support: true,
-    autoDetect: true
-  }
-};
-ベストプラクティス
-デザインのヒント
+```
+easy-poster/
+├── index.html          # メインHTML（3,400行）
+├── styles.css          # スタイルシート（1,100行）  
+├── script.js          # JavaScript機能（800行）
+├── README.md          # プロジェクト概要
+└── CLAUDE.MD          # 技術仕様書（本ファイル）
+```
 
-コントラスト: WCAG AAA基準（7:1）を目指す
-余白: 要素間は最小でもフォントサイズの1.5倍
-配色: メインカラー + 補色2色まで
-フォント: 見出し用と本文用の2種類まで
+## パフォーマンス最適化
 
-ユーザビリティ
+```javascript
+// 実装済み最適化
+- デバウンス処理によるリアルタイム更新
+- 要素選択時のみリサイズハンドル表示
+- 効率的なDOM操作
+- CSSトランジションによるスムーズなアニメーション
+- 画像の遅延読み込み対応
+```
 
-プレビュー: リアルタイム更新（最大100ms遅延）
-取り消し/やり直し: 最低50操作分の履歴
-ショートカット: 主要操作はキーボードで完結
-ガイド: コンテキストに応じたヒント表示
+## ブラウザサポート
 
-品質保証
-javascriptconst qualityChecks = {
-  before_export: [
-    "解像度チェック",
-    "フォント埋め込み確認",
-    "色空間変換（RGB→CMYK）",
-    "画像圧縮最適化"
-  ],
-  
-  accessibility: [
-    "色覚多様性チェック",
-    "読みやすさスコア",
-    "構造的マークアップ"
-  ]
-};
-セキュリティ
-javascriptconst security = {
-  upload: {
-    virusScan: true,
-    sizeLimit: "10MB",
-    typeValidation: "strict"
-  },
-  
-  storage: {
-    encryption: "AES-256",
-    backup: "hourly",
-    retention: "30days"
-  }
-};
-まとめ
-本指南書に基づいて開発されたポスター作成ツールは、ユーザーが直感的に高品質なポスターを作成できる環境を提供します。技術的な実装と優れたデザイン原則の融合により、プロフェッショナルな成果物を誰もが作成できるようになります。
-継続的な改善のため、ユーザーフィードバックを積極的に収集し、機能の拡張とUXの向上に努めることが重要です。
+- **Chrome**: 80+
+- **Firefox**: 80+  
+- **Safari**: 13+
+- **Edge**: 80+
+
+## 使用方法
+
+1. GitHub Pagesでデプロイ
+2. ブラウザでアクセス
+3. テンプレート選択またはテキスト/画像追加
+4. プロパティ調整
+5. PNG/JPEG/PDFでエクスポート
+
+## 今後の拡張可能性
+
+### 高度な機能
+- グリッドシステム
+- スナップ機能
+- 複数ページ対応
+- アニメーション機能
+
+### デザイン支援  
+- カラーパレット提案
+- タイポグラフィガイド
+- レイアウト自動調整
+
+### 協働機能
+- リアルタイム共同編集
+- コメント機能
+- バージョン管理
+
+## 開発情報
+
+- **作成日**: 2025-07-30
+- **バージョン**: 1.0.0
+- **作成者**: Claude (Anthropic)
+- **ライセンス**: MIT License
+- **GitHub Pages対応**: ✅
+- **PWA対応**: 将来対応予定
