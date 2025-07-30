@@ -210,7 +210,7 @@ class PosterEditor {
                     x: 50,
                     y: 230,
                     width: 500,
-                    height: 200
+                    height: 80
                 }
             },
             background: {
