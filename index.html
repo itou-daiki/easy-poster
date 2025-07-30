@@ -76,8 +76,64 @@
                 <div class="sidebar-section">
                     <h3 class="sidebar-title">
                         <i class="fas fa-cog"></i>
-                        設定
+                        レイアウト設定
                     </h3>
+                    
+                    <!-- Orientation Controls -->
+                    <div class="control-group">
+                        <label>用紙方向</label>
+                        <div class="radio-group">
+                            <div class="radio-option">
+                                <input type="radio" id="orientationPortrait" name="orientation" value="portrait" checked>
+                                <label for="orientationPortrait" class="radio-label">
+                                    <i class="fas fa-mobile-alt"></i>
+                                    縦向き
+                                </label>
+                            </div>
+                            <div class="radio-option">
+                                <input type="radio" id="orientationLandscape" name="orientation" value="landscape">
+                                <label for="orientationLandscape" class="radio-label">
+                                    <i class="fas fa-tablet-alt"></i>
+                                    横向き
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Column Layout Controls -->
+                    <div class="control-group">
+                        <label>カラム数</label>
+                        <div class="radio-group">
+                            <div class="radio-option">
+                                <input type="radio" id="columns1" name="columns" value="1" checked>
+                                <label for="columns1" class="radio-label">
+                                    <i class="fas fa-square"></i>
+                                    1段
+                                </label>
+                            </div>
+                            <div class="radio-option">
+                                <input type="radio" id="columns2" name="columns" value="2">
+                                <label for="columns2" class="radio-label">
+                                    <i class="fas fa-columns"></i>
+                                    2段
+                                </label>
+                            </div>
+                            <div class="radio-option">
+                                <input type="radio" id="columns3" name="columns" value="3">
+                                <label for="columns3" class="radio-label">
+                                    <i class="fas fa-th-large"></i>
+                                    3段
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Column Gap Control -->
+                    <div class="control-group" id="columnGapGroup">
+                        <label>カラム間隔 (<span id="gapValue">20</span>mm)</label>
+                        <input type="range" id="columnGap" min="10" max="50" value="20" class="slider">
+                    </div>
+
                     <div class="control-group">
                         <label>サイズ</label>
                         <select id="posterSize">

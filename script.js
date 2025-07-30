@@ -11,6 +11,21 @@ class PosterEditor {
         this.historyIndex = -1;
         this.zoom = 1;
         
+        // Layout configuration
+        this.layoutConfig = {
+            orientation: 'portrait',
+            columns: 1,
+            columnGap: 20,
+            margins: {
+                top: 25,
+                right: 25,
+                bottom: 25,
+                left: 25
+            }
+        };
+        
+        this.columnLayoutManager = new ColumnLayoutManager(this);
+        
         this.isDragging = false;
         this.isResizing = false;
         this.dragOffset = { x: 0, y: 0 };
@@ -22,6 +37,8 @@ class PosterEditor {
     init() {
         this.setupEventListeners();
         this.setupCanvasSize();
+        this.updateColumnGapVisibility();
+        this.updateCanvasColumnClasses();
         this.saveState();
     }
     
@@ -43,6 +60,17 @@ class PosterEditor {
         document.getElementById('posterSize').addEventListener('change', (e) => this.updateCanvasSize());
         document.getElementById('customWidth').addEventListener('input', (e) => this.updateCanvasSize());
         document.getElementById('customHeight').addEventListener('input', (e) => this.updateCanvasSize());
+        
+        // Layout controls
+        document.querySelectorAll('input[name="orientation"]').forEach(radio => {
+            radio.addEventListener('change', (e) => this.updateOrientation(e.target.value));
+        });
+        
+        document.querySelectorAll('input[name="columns"]').forEach(radio => {
+            radio.addEventListener('change', (e) => this.updateColumnCount(parseInt(e.target.value)));
+        });
+        
+        document.getElementById('columnGap').addEventListener('input', (e) => this.updateColumnGap(parseInt(e.target.value)));
         
         // Canvas tools
         document.getElementById('undoBtn').addEventListener('click', () => this.undo());
@@ -125,6 +153,70 @@ class PosterEditor {
         const bgColor = document.getElementById('bgColor').value;
         this.canvas.style.background = bgColor;
         this.saveState();
+    }
+    
+    updateOrientation(orientation) {
+        this.layoutConfig.orientation = orientation;
+        this.updateCanvasSizeForOrientation();
+        this.columnLayoutManager.redistributeElements();
+        this.saveState();
+    }
+    
+    updateColumnCount(columns) {
+        this.layoutConfig.columns = columns;
+        this.updateColumnGapVisibility();
+        this.updateCanvasColumnClasses();
+        this.columnLayoutManager.redistributeElements();
+        this.saveState();
+    }
+    
+    updateColumnGap(gap) {
+        this.layoutConfig.columnGap = gap;
+        document.getElementById('gapValue').textContent = gap;
+        this.columnLayoutManager.redistributeElements();
+        this.saveState();
+    }
+    
+    updateColumnGapVisibility() {
+        const gapGroup = document.getElementById('columnGapGroup');
+        gapGroup.style.display = this.layoutConfig.columns > 1 ? 'block' : 'none';
+    }
+    
+    updateCanvasColumnClasses() {
+        // Remove existing column classes
+        this.canvas.classList.remove('columns-1', 'columns-2', 'columns-3');
+        
+        // Add current column class
+        this.canvas.classList.add(`columns-${this.layoutConfig.columns}`);
+        
+        // Always show column guides when multiple columns
+        if (this.layoutConfig.columns > 1) {
+            this.canvas.classList.add('show-column-guides');
+        } else {
+            this.canvas.classList.remove('show-column-guides');
+        }
+    }
+    
+    updateCanvasSizeForOrientation() {
+        const sizeSelect = document.getElementById('posterSize');
+        const sizes = {
+            'a4': this.layoutConfig.orientation === 'portrait' 
+                ? { width: 595, height: 842 } 
+                : { width: 842, height: 595 },
+            'a3': this.layoutConfig.orientation === 'portrait' 
+                ? { width: 842, height: 1191 } 
+                : { width: 1191, height: 842 },
+            'letter': this.layoutConfig.orientation === 'portrait' 
+                ? { width: 612, height: 792 } 
+                : { width: 792, height: 612 },
+            'square': { width: 400, height: 400 }
+        };
+        
+        if (sizeSelect.value !== 'custom' && sizeSelect.value !== 'square') {
+            const size = sizes[sizeSelect.value];
+            this.canvas.style.width = size.width + 'px';
+            this.canvas.style.height = size.height + 'px';
+        }
     }
     
     addTextLayer() {
@@ -1079,8 +1171,11 @@ class PosterEditor {
             const x = e.clientX - canvasRect.left - this.dragOffset.x;
             const y = e.clientY - canvasRect.top - this.dragOffset.y;
             
-            this.selectedLayer.x = Math.max(0, Math.min(x, this.canvas.offsetWidth - this.selectedLayer.width));
-            this.selectedLayer.y = Math.max(0, Math.min(y, this.canvas.offsetHeight - this.selectedLayer.height));
+            // Apply layout constraints
+            const constrainedPosition = this.columnLayoutManager.validateDrag(this.selectedLayer, x, y);
+            
+            this.selectedLayer.x = Math.max(0, Math.min(constrainedPosition.x, this.canvas.offsetWidth - this.selectedLayer.width));
+            this.selectedLayer.y = Math.max(0, Math.min(constrainedPosition.y, this.canvas.offsetHeight - this.selectedLayer.height));
             
             this.updateLayerElement(this.selectedLayer);
             this.updatePropertiesPanel();
@@ -1137,12 +1232,18 @@ class PosterEditor {
             newWidth = x - layer.x;
         }
         
-        newWidth = Math.max(20, newWidth);
-        newHeight = Math.max(20, newHeight);
+        // Apply layout constraints
+        const constrainedSize = this.columnLayoutManager.validateResize(layer, newWidth, newHeight);
+        
+        newWidth = constrainedSize.width;
+        newHeight = constrainedSize.height;
         newX = Math.max(0, Math.min(newX, this.canvas.offsetWidth - newWidth));
         newY = Math.max(0, Math.min(newY, this.canvas.offsetHeight - newHeight));
         
-        layer.x = newX;
+        // Re-validate position after constraint adjustments
+        const constrainedPosition = this.columnLayoutManager.validateDrag(layer, newX, newY);
+        
+        layer.x = constrainedPosition.x;
         layer.y = newY;
         layer.width = newWidth;
         layer.height = newHeight;
@@ -1359,6 +1460,179 @@ class PosterEditor {
             e.preventDefault();
             this.deleteLayer(this.selectedLayer);
         }
+    }
+}
+
+// Column Layout Manager Class
+class ColumnLayoutManager {
+    constructor(posterEditor) {
+        this.posterEditor = posterEditor;
+        this.fixedElementTypes = ['title', 'author'];
+    }
+    
+    getCanvasDimensions() {
+        const canvas = this.posterEditor.canvas;
+        return {
+            width: parseInt(canvas.style.width) || 595,
+            height: parseInt(canvas.style.height) || 842
+        };
+    }
+    
+    calculateColumnWidth() {
+        const config = this.posterEditor.layoutConfig;
+        const canvasDims = this.getCanvasDimensions();
+        const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
+        const totalGaps = (config.columns - 1) * config.columnGap;
+        return (contentWidth - totalGaps) / config.columns;
+    }
+    
+    getColumnPosition(columnIndex) {
+        const config = this.posterEditor.layoutConfig;
+        const columnWidth = this.calculateColumnWidth();
+        const x = config.margins.left + (columnIndex * (columnWidth + config.columnGap));
+        return {
+            x: x,
+            width: columnWidth
+        };
+    }
+    
+    getContentStartY() {
+        const config = this.posterEditor.layoutConfig;
+        const titleElements = this.posterEditor.layers.filter(layer => 
+            this.fixedElementTypes.includes(layer.elementType));
+        
+        let maxY = config.margins.top;
+        titleElements.forEach(element => {
+            const elementBottom = element.y + element.height + 20; // 20px gap after title elements
+            maxY = Math.max(maxY, elementBottom);
+        });
+        
+        return maxY;
+    }
+    
+    isFixedElement(layer) {
+        return this.fixedElementTypes.includes(layer.elementType);
+    }
+    
+    redistributeElements() {
+        const config = this.posterEditor.layoutConfig;
+        
+        // Position fixed elements (title, author) first
+        this.positionFixedElements();
+        
+        // Position column elements
+        this.positionColumnElements();
+        
+        // Re-render all layers
+        this.posterEditor.layers.forEach(layer => {
+            if (layer.element) {
+                this.updateElementPosition(layer);
+            }
+        });
+    }
+    
+    positionFixedElements() {
+        const config = this.posterEditor.layoutConfig;
+        const canvasDims = this.getCanvasDimensions();
+        const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
+        
+        let currentY = config.margins.top;
+        
+        this.posterEditor.layers
+            .filter(layer => this.isFixedElement(layer))
+            .sort((a, b) => {
+                const order = { 'title': 0, 'author': 1 };
+                return order[a.elementType] - order[b.elementType];
+            })
+            .forEach(layer => {
+                layer.x = config.margins.left;
+                layer.y = currentY;
+                layer.width = contentWidth;
+                currentY += layer.height + 20; // 20px gap between fixed elements
+            });
+    }
+    
+    positionColumnElements() {
+        const config = this.posterEditor.layoutConfig;
+        const columnElements = this.posterEditor.layers.filter(layer => !this.isFixedElement(layer));
+        const contentStartY = this.getContentStartY();
+        
+        // Group elements by their target column
+        const columnGroups = Array.from({ length: config.columns }, () => []);
+        let currentColumn = 0;
+        
+        columnElements.forEach(element => {
+            // Assign element to column (round-robin for now)
+            element.columnIndex = currentColumn;
+            columnGroups[currentColumn].push(element);
+            currentColumn = (currentColumn + 1) % config.columns;
+        });
+        
+        // Position elements within each column
+        columnGroups.forEach((elements, columnIndex) => {
+            const columnPos = this.getColumnPosition(columnIndex);
+            let currentY = contentStartY;
+            
+            elements.forEach(element => {
+                element.x = columnPos.x;
+                element.y = currentY;
+                element.width = columnPos.width;
+                
+                // Apply constraints
+                this.applyElementConstraints(element);
+                
+                currentY += element.height + 20; // 20px gap between elements
+            });
+        });
+    }
+    
+    applyElementConstraints(element) {
+        // Ensure elements don't move horizontally within their column
+        const columnPos = this.getColumnPosition(element.columnIndex || 0);
+        element.x = columnPos.x;
+        element.width = columnPos.width;
+        
+        // Ensure minimum height
+        element.height = Math.max(element.height, 60);
+    }
+    
+    updateElementPosition(layer) {
+        if (layer.element) {
+            layer.element.style.left = layer.x + 'px';
+            layer.element.style.top = layer.y + 'px';
+            layer.element.style.width = layer.width + 'px';
+            layer.element.style.height = layer.height + 'px';
+        }
+    }
+    
+    validateDrag(layer, newX, newY) {
+        // Fixed elements can move freely
+        if (this.isFixedElement(layer)) {
+            return { x: newX, y: newY, valid: true };
+        }
+        
+        // Column elements can only move vertically
+        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
+        return {
+            x: columnPos.x, // Force to column position
+            y: newY,        // Allow vertical movement
+            valid: true
+        };
+    }
+    
+    validateResize(layer, newWidth, newHeight) {
+        // Fixed elements can resize freely
+        if (this.isFixedElement(layer)) {
+            return { width: newWidth, height: newHeight, valid: true };
+        }
+        
+        // Column elements have fixed width
+        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
+        return {
+            width: columnPos.width, // Force to column width
+            height: Math.max(newHeight, 60), // Allow height changes with minimum
+            valid: true
+        };
     }
 }
 
