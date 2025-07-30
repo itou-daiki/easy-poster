@@ -29,6 +29,8 @@ class PosterEditor {
         // Header buttons
         document.getElementById('previewBtn').addEventListener('click', () => this.togglePreview());
         document.getElementById('exportBtn').addEventListener('click', () => this.showExportModal());
+        document.getElementById('saveProjectBtn').addEventListener('click', () => this.saveProject());
+        document.getElementById('importBtn').addEventListener('click', () => this.triggerProjectImport());
         
         // Sidebar controls
         document.getElementById('addTextBtn').addEventListener('click', () => this.addTextLayer());
@@ -69,6 +71,9 @@ class PosterEditor {
         
         // Image upload
         document.getElementById('imageUpload').addEventListener('change', (e) => this.handleImageUpload(e));
+        
+        // Project import
+        document.getElementById('projectImport').addEventListener('change', (e) => this.handleProjectImport(e));
         
         // Export modal
         document.getElementById('closeExportModal').addEventListener('click', () => this.hideExportModal());
@@ -202,7 +207,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 230,
                     width: 500,
@@ -217,7 +221,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 450,
                     width: 500,
@@ -232,7 +235,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 670,
                     width: 500,
@@ -247,7 +249,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 230,
                     width: 500,
@@ -262,7 +263,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 450,
                     width: 500,
@@ -277,7 +277,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 670,
                     width: 500,
@@ -292,7 +291,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 50,
                     y: 890,
                     width: 500,
@@ -307,7 +305,6 @@ class PosterEditor {
                     headingColor: '#ffffff',
                     headingBackgroundColor: '#3b82f6',
                     contentColor: '#1e293b',
-                    contentBackgroundColor: '#f8fafc',
                     x: 580,
                     y: 890,
                     width: 500,
@@ -321,6 +318,54 @@ class PosterEditor {
     
     triggerImageUpload() {
         document.getElementById('imageUpload').click();
+    }
+    
+    triggerProjectImport() {
+        document.getElementById('projectImport').click();
+    }
+    
+    saveProject() {
+        try {
+            const projectData = {
+                version: '1.0.0',
+                metadata: {
+                    created: new Date().toISOString(),
+                    tool: 'easyPoster',
+                    title: 'ポスタープロジェクト'
+                },
+                canvas: {
+                    width: this.canvas.offsetWidth,
+                    height: this.canvas.offsetHeight,
+                    background: this.canvas.style.background || '#ffffff'
+                },
+                layers: this.layers.map(layer => ({
+                    ...layer,
+                    // Remove DOM references and functions
+                    element: undefined
+                })),
+                settings: {
+                    zoom: this.zoom,
+                    layerCounter: this.layerCounter
+                }
+            };
+            
+            const dataStr = JSON.stringify(projectData, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(dataBlob);
+            link.download = `poster-project-${new Date().toISOString().slice(0, 10)}.eposter`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+            
+            // Show success message
+            this.showNotification('プロジェクトを保存しました', 'success');
+        } catch (error) {
+            console.error('Failed to save project:', error);
+            this.showNotification('プロジェクトの保存に失敗しました', 'error');
+        }
     }
     
     handleImageUpload(e) {
@@ -344,6 +389,78 @@ class PosterEditor {
         reader.readAsDataURL(file);
     }
     
+    handleProjectImport(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        
+        if (!file.name.endsWith('.eposter')) {
+            this.showNotification('無効なファイル形式です。.eposterファイルを選択してください', 'error');
+            return;
+        }
+        
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const projectData = JSON.parse(event.target.result);
+                this.loadProject(projectData);
+            } catch (error) {
+                console.error('Failed to parse project file:', error);
+                this.showNotification('プロジェクトファイルの読み込みに失敗しました', 'error');
+            }
+        };
+        reader.readAsText(file);
+        
+        // Clear the input
+        e.target.value = '';
+    }
+    
+    loadProject(projectData) {
+        try {
+            // Validate project data
+            if (!projectData.version || !projectData.layers) {
+                throw new Error('Invalid project file format');
+            }
+            
+            // Clear current project
+            this.clearCanvas();
+            
+            // Restore canvas settings
+            if (projectData.canvas) {
+                if (projectData.canvas.background) {
+                    this.canvas.style.background = projectData.canvas.background;
+                }
+                if (projectData.canvas.width && projectData.canvas.height) {
+                    this.canvas.style.width = projectData.canvas.width + 'px';
+                    this.canvas.style.height = projectData.canvas.height + 'px';
+                }
+            }
+            
+            // Restore settings
+            if (projectData.settings) {
+                this.zoom = projectData.settings.zoom || 1;
+                this.layerCounter = projectData.settings.layerCounter || 0;
+                this.canvas.style.transform = `scale(${this.zoom})`;
+            }
+            
+            // Restore layers
+            this.layers = [];
+            projectData.layers.forEach(layerData => {
+                const layer = { ...layerData };
+                this.layers.push(layer);
+                this.renderLayer(layer);
+            });
+            
+            this.updateLayersList();
+            this.updatePropertiesPanel();
+            this.saveState();
+            
+            this.showNotification('プロジェクトを読み込みました', 'success');
+        } catch (error) {
+            console.error('Failed to load project:', error);
+            this.showNotification('プロジェクトの読み込みに失敗しました', 'error');
+        }
+    }
+    
     createLayer(type, properties) {
         const nameMap = {
             'text': 'テキスト',
@@ -356,7 +473,7 @@ class PosterEditor {
         const layer = {
             id: `layer_${++this.layerCounter}`,
             type,
-            name: properties.heading || nameMap[type] || type,
+            name: properties.heading || properties.text || nameMap[type] || type,
             visible: true,
             ...properties
         };
@@ -431,7 +548,6 @@ class PosterEditor {
             if (layer.headingColor) heading.style.color = layer.headingColor;
             if (layer.headingBackgroundColor) heading.style.backgroundColor = layer.headingBackgroundColor;
             if (layer.contentColor) content.style.color = layer.contentColor;
-            if (layer.contentBackgroundColor) content.style.backgroundColor = layer.contentBackgroundColor;
             
             heading.addEventListener('input', (e) => {
                 layer.heading = e.target.textContent;
@@ -562,7 +678,7 @@ class PosterEditor {
         if (layer.type === 'text' || layer.type === 'title' || layer.type === 'author') {
             html = `
                 <div class="property-group">
-                    <h4>${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者'}</h4>
+                    <h4 data-group="${layer.type}">${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者'}</h4>
                     <div class="control-group">
                         <label>内容</label>
                         <input type="text" id="textContent" value="${layer.text}" />
@@ -602,18 +718,20 @@ class PosterEditor {
         } else if (layer.type === 'section') {
             html = `
                 <div class="property-group">
-                    <h4>セクション</h4>
+                    <h4 data-group="section">セクション</h4>
                     <div class="control-group">
                         <label>見出し</label>
                         <input type="text" id="sectionHeading" value="${layer.heading}" />
                     </div>
                     <div class="control-group">
-                        <label>本文</label>
-                        <textarea id="sectionContent" rows="4">${layer.content}</textarea>
+                        <label>編集方法</label>
+                        <p style="font-size: 12px; color: #6b7280; margin: 0; padding: 8px 12px; background: #f9fafb; border-radius: 6px;">
+                            <i class="fas fa-info-circle"></i> 本文はキャンバス上で直接編集できます
+                        </p>
                     </div>
                 </div>
                 <div class="property-group">
-                    <h4>見出しスタイル</h4>
+                    <h4 data-group="heading">見出しスタイル</h4>
                     <div class="property-row">
                         <label>文字色</label>
                         <input type="color" id="headingColor" value="${layer.headingColor || '#ffffff'}" />
@@ -624,14 +742,16 @@ class PosterEditor {
                     </div>
                 </div>
                 <div class="property-group">
-                    <h4>本文スタイル</h4>
+                    <h4 data-group="content">本文スタイル</h4>
                     <div class="property-row">
                         <label>文字色</label>
                         <input type="color" id="contentColor" value="${layer.contentColor || '#1e293b'}" />
                     </div>
-                    <div class="property-row">
+                    <div class="control-group">
                         <label>背景色</label>
-                        <input type="color" id="contentBackgroundColor" value="${layer.contentBackgroundColor || '#f8fafc'}" />
+                        <p style="font-size: 12px; color: #6b7280; margin: 0; padding: 8px 12px; background: #f8fafc; border-radius: 6px;">
+                            <i class="fas fa-info-circle"></i> 本文背景は灰色に固定されています
+                        </p>
                     </div>
                 </div>
             `;
@@ -639,7 +759,7 @@ class PosterEditor {
         
         html += `
             <div class="property-group">
-                <h4>位置とサイズ</h4>
+                <h4 data-group="position">位置とサイズ</h4>
                 <div class="property-row">
                     <input type="number" id="posX" value="${Math.round(layer.x)}" placeholder="X" />
                     <input type="number" id="posY" value="${Math.round(layer.y)}" placeholder="Y" />
@@ -774,14 +894,6 @@ class PosterEditor {
             });
         }
         
-        const sectionContent = document.getElementById('sectionContent');
-        if (sectionContent) {
-            sectionContent.addEventListener('input', (e) => {
-                layer.content = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
         
         const headingColor = document.getElementById('headingColor');
         if (headingColor) {
@@ -810,14 +922,6 @@ class PosterEditor {
             });
         }
         
-        const contentBackgroundColor = document.getElementById('contentBackgroundColor');
-        if (contentBackgroundColor) {
-            contentBackgroundColor.addEventListener('change', (e) => {
-                layer.contentBackgroundColor = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
     }
     
     updateLayerElement(layer) {
@@ -861,9 +965,6 @@ class PosterEditor {
                 if (layer.contentColor) {
                     content.style.color = layer.contentColor;
                 }
-                if (layer.contentBackgroundColor) {
-                    content.style.backgroundColor = layer.contentBackgroundColor;
-                }
             }
         }
     }
@@ -895,6 +996,45 @@ class PosterEditor {
             this.updatePropertiesPanel();
             this.saveState();
         }
+    }
+    
+    showNotification(message, type = 'info') {
+        // Remove existing notifications
+        const existingNotification = document.querySelector('.notification');
+        if (existingNotification) {
+            existingNotification.remove();
+        }
+        
+        const notification = document.createElement('div');
+        notification.className = `notification notification-${type}`;
+        notification.innerHTML = `
+            <div class="notification-content">
+                <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
+                <span>${message}</span>
+            </div>
+            <button class="notification-close">
+                <i class="fas fa-times"></i>
+            </button>
+        `;
+        
+        document.body.appendChild(notification);
+        
+        // Add close event
+        notification.querySelector('.notification-close').addEventListener('click', () => {
+            notification.remove();
+        });
+        
+        // Auto remove after 3 seconds
+        setTimeout(() => {
+            if (notification.parentNode) {
+                notification.remove();
+            }
+        }, 3000);
+        
+        // Animate in
+        setTimeout(() => {
+            notification.classList.add('show');
+        }, 10);
     }
     
     handleCanvasClick(e) {
