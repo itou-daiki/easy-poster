@@ -150,6 +150,39 @@
                             <input type="number" id="customHeight" placeholder="高さ" min="100" max="2000">
                         </div>
                     </div>
+                    
+                    <!-- Magnetic Grid Settings -->
+                    <div class="control-group magnetic-settings">
+                        <label>
+                            <i class="fas fa-magnet"></i>
+                            マグネティック設定
+                        </label>
+                        <div class="checkbox-group">
+                            <div class="checkbox-option">
+                                <input type="checkbox" id="magneticEnabled" checked>
+                                <label for="magneticEnabled" class="checkbox-label">
+                                    スナップを有効化
+                                </label>
+                            </div>
+                            <div class="checkbox-option">
+                                <input type="checkbox" id="gridGuidesEnabled" checked>
+                                <label for="gridGuidesEnabled" class="checkbox-label">
+                                    グリッドガイド表示
+                                </label>
+                            </div>
+                        </div>
+                        <div class="control-group">
+                            <label>スナップ距離 (<span id="snapDistanceValue">10</span>px)</label>
+                            <input type="range" id="snapDistance" min="5" max="30" value="10" class="slider">
+                        </div>
+                        <div class="control-group">
+                            <label>グリッドサイズ (<span id="gridSizeValue">20</span>px)</label>
+                            <input type="range" id="gridSize" min="10" max="50" value="20" class="slider">
+                        </div>
+                        <div class="magnetic-help">
+                            <p><i class="fas fa-info-circle"></i> Shiftキーを押しながらドラッグでスナップを一時無効化</p>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="sidebar-section">
@@ -162,9 +195,9 @@
                             <i class="fas fa-heading"></i>
                             <span>タイトル</span>
                         </button>
-                        <button class="element-btn" data-element="author">
+                        <button class="element-btn" data-element="affiliation">
                             <i class="fas fa-user"></i>
-                            <span>著者</span>
+                            <span>著者・所属</span>
                         </button>
                         <button class="element-btn" data-element="abstract">
                             <i class="fas fa-file-text"></i>

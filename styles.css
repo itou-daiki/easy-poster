@@ -614,7 +614,8 @@ body {
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
-.poster-element.title-element,
+.poster-element.title,
+.poster-element.affiliation,
 .poster-element.author-element {
     background: #3b82f6;
     color: white;
@@ -1186,6 +1187,10 @@ body {
     border-left-color: #ef4444;
 }
 
+.notification-warning {
+    border-left-color: #f59e0b;
+}
+
 .notification-content {
     display: flex;
     align-items: center;
@@ -1229,4 +1234,85 @@ body {
 .notification-close:hover {
     background: #f3f4f6;
     color: #6b7280;
+}
+
+/* Magnetic Grid Styles */
+.magnetic-settings {
+    border: 1px solid #e2e8f0;
+    padding: 16px;
+    border-radius: 8px;
+    background: #f8fafc;
+    margin-top: 12px;
+}
+
+.magnetic-settings label {
+    font-weight: 500;
+    color: #3b82f6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.checkbox-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.checkbox-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.checkbox-label {
+    font-size: 14px;
+    color: #64748b;
+    cursor: pointer;
+}
+
+.magnetic-help {
+    margin-top: 12px;
+    padding: 8px;
+    background: #eff6ff;
+    border-radius: 6px;
+    border: 1px solid #bfdbfe;
+}
+
+.magnetic-help p {
+    font-size: 12px;
+    color: #3730a3;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Snap Line Styles */
+.snap-line {
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.8;
+}
+
+.snap-line.vertical {
+    box-shadow: 0 0 0 1px #3b82f6;
+}
+
+.snap-line.horizontal {
+    box-shadow: 0 0 0 1px #3b82f6;
+}
+
+/* Grid Guide Styles */
+.grid-guide {
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.3;
+    transition: opacity 0.2s ease;
+}
+
+.canvas:hover .grid-guide {
+    opacity: 0.5;
 }

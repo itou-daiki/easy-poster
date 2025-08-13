@@ -39,6 +39,9 @@ class PosterEditor {
         this.setupCanvasSize();
         this.updateColumnGapVisibility();
         this.updateCanvasColumnClasses();
+        this.showGridGuides(); // Show grid guides initially
+        // Initialize layout management
+        this.columnLayoutManager.redistributeElements();
         this.saveState();
     }
     
@@ -71,6 +74,12 @@ class PosterEditor {
         });
         
         document.getElementById('columnGap').addEventListener('input', (e) => this.updateColumnGap(parseInt(e.target.value)));
+        
+        // Magnetic settings controls
+        document.getElementById('magneticEnabled').addEventListener('change', (e) => this.updateMagneticEnabled(e.target.checked));
+        document.getElementById('gridGuidesEnabled').addEventListener('change', (e) => this.updateGridGuidesEnabled(e.target.checked));
+        document.getElementById('snapDistance').addEventListener('input', (e) => this.updateSnapDistance(parseInt(e.target.value)));
+        document.getElementById('gridSize').addEventListener('input', (e) => this.updateGridSize(parseInt(e.target.value)));
         
         // Canvas tools
         document.getElementById('undoBtn').addEventListener('click', () => this.undo());
@@ -176,6 +185,42 @@ class PosterEditor {
         this.columnLayoutManager.redistributeElements();
         this.saveState();
     }
+
+    
+    updateMagneticEnabled(enabled) {
+        this.columnLayoutManager.magneticGrid.enabled = enabled;
+        if (enabled) {
+            this.showGridGuides();
+        } else {
+            this.hideGridGuides();
+            this.hideSnapFeedback();
+        }
+        this.saveState();
+    }
+    
+    updateGridGuidesEnabled(enabled) {
+        this.columnLayoutManager.magneticGrid.showGuides = enabled;
+        if (enabled) {
+            this.showGridGuides();
+        } else {
+            this.hideGridGuides();
+        }
+    }
+    
+    updateSnapDistance(distance) {
+        this.columnLayoutManager.magneticGrid.snapDistance = distance;
+        document.getElementById('snapDistanceValue').textContent = distance;
+        this.saveState();
+    }
+    
+    updateGridSize(size) {
+        this.columnLayoutManager.magneticGrid.gridSize = size;
+        document.getElementById('gridSizeValue').textContent = size;
+        if (this.columnLayoutManager.magneticGrid.showGuides) {
+            this.showGridGuides();
+        }
+        this.saveState();
+    }
     
     updateColumnGapVisibility() {
         const gapGroup = document.getElementById('columnGapGroup');
@@ -263,7 +308,7 @@ class PosterEditor {
                 type: 'title',
                 properties: {
                     text: 'ポスタータイトル',
-                    fontSize: 36,
+                    fontSize: 48, // CLAUDE.MD仕様: 48-72pt
                     fontFamily: 'Noto Sans JP',
                     fontWeight: 'bold',
                     color: '#ffffff',
@@ -275,11 +320,12 @@ class PosterEditor {
                     backgroundColor: '#3b82f6'
                 }
             },
-            author: {
-                type: 'author',
+            // CLAUDE.MD仕様に合わせて author → affiliation に変更
+            affiliation: {
+                type: 'affiliation',
                 properties: {
-                    text: '著者名',
-                    fontSize: 24,
+                    text: '著者名・所属機関',
+                    fontSize: 24, // CLAUDE.MD仕様: 18-24pt
                     fontFamily: 'Noto Sans JP',
                     fontWeight: 'bold',
                     color: '#ffffff',
@@ -302,7 +348,7 @@ class PosterEditor {
                     x: 50,
                     y: 230,
                     width: 500,
-                    height: 80
+                    height: 200
                 }
             },
             background: {
@@ -558,7 +604,7 @@ class PosterEditor {
             'text': 'テキスト',
             'image': '画像',
             'title': 'タイトル',
-            'author': '著者',
+            'affiliation': '著者・所属',
             'section': 'セクション'
         };
         
@@ -608,7 +654,7 @@ class PosterEditor {
             img.style.height = '100%';
             img.style.objectFit = 'cover';
             element.appendChild(img);
-        } else if (layer.type === 'title' || layer.type === 'author') {
+        } else if (layer.type === 'title' || layer.type === 'affiliation') {
             element.classList.add('academic-element', `${layer.type}-element`);
             element.textContent = layer.text;
             element.style.fontSize = layer.fontSize + 'px';
@@ -767,10 +813,10 @@ class PosterEditor {
         const layer = this.selectedLayer;
         let html = '';
         
-        if (layer.type === 'text' || layer.type === 'title' || layer.type === 'author') {
+        if (layer.type === 'text' || layer.type === 'title' || layer.type === 'affiliation') {
             html = `
                 <div class="property-group">
-                    <h4 data-group="${layer.type}">${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者'}</h4>
+                    <h4 data-group="${layer.type}">${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者・所属'}</h4>
                     <div class="control-group">
                         <label>内容</label>
                         <input type="text" id="textContent" value="${layer.text}" />
@@ -1032,7 +1078,7 @@ class PosterEditor {
             element.style.fontWeight = layer.fontWeight;
             element.style.color = layer.color;
             element.style.textAlign = layer.textAlign;
-        } else if (layer.type === 'title' || layer.type === 'author') {
+        } else if (layer.type === 'title' || layer.type === 'affiliation') {
             element.textContent = layer.text;
             element.style.fontSize = layer.fontSize + 'px';
             element.style.fontFamily = layer.fontFamily;
@@ -1097,11 +1143,18 @@ class PosterEditor {
             existingNotification.remove();
         }
         
+        const iconMap = {
+            'success': 'check-circle',
+            'error': 'exclamation-circle',
+            'warning': 'exclamation-triangle',
+            'info': 'info-circle'
+        };
+        
         const notification = document.createElement('div');
         notification.className = `notification notification-${type}`;
         notification.innerHTML = `
             <div class="notification-content">
-                <i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'}"></i>
+                <i class="fas fa-${iconMap[type] || 'info-circle'}"></i>
                 <span>${message}</span>
             </div>
             <button class="notification-close">
@@ -1116,12 +1169,13 @@ class PosterEditor {
             notification.remove();
         });
         
-        // Auto remove after 3 seconds
+        // Auto remove based on type
+        const autoRemoveTime = type === 'warning' ? 2000 : 3000;
         setTimeout(() => {
             if (notification.parentNode) {
                 notification.remove();
             }
-        }, 3000);
+        }, autoRemoveTime);
         
         // Animate in
         setTimeout(() => {
@@ -1154,6 +1208,8 @@ class PosterEditor {
         }
         
         this.isDragging = true;
+        this.isShiftPressed = e.shiftKey; // Track Shift key for disabling snap
+        
         const rect = element.getBoundingClientRect();
         const canvasRect = this.canvas.getBoundingClientRect();
         
@@ -1171,11 +1227,36 @@ class PosterEditor {
             const x = e.clientX - canvasRect.left - this.dragOffset.x;
             const y = e.clientY - canvasRect.top - this.dragOffset.y;
             
-            // Apply layout constraints
-            const constrainedPosition = this.columnLayoutManager.validateDrag(this.selectedLayer, x, y);
+            // Check constraint violations before applying
+            const violations = this.columnLayoutManager.validateConstraintViolation(this.selectedLayer, x, y);
             
-            this.selectedLayer.x = Math.max(0, Math.min(constrainedPosition.x, this.canvas.offsetWidth - this.selectedLayer.width));
+            // Disable snapping if Shift key is pressed
+            const disableSnap = e.shiftKey;
+            
+            // Apply layout constraints with/without magnetic snapping
+            const constrainedPosition = this.columnLayoutManager.validateDrag(this.selectedLayer, x, y, disableSnap);
+            
+            this.selectedLayer.x = Math.max(0, Math.min(constrainedPosition.x, this.canvas.offsetWidth - constrainedPosition.width));
             this.selectedLayer.y = Math.max(0, Math.min(constrainedPosition.y, this.canvas.offsetHeight - this.selectedLayer.height));
+            
+            // Apply width constraints
+            if (constrainedPosition.width) {
+                this.selectedLayer.width = constrainedPosition.width;
+            }
+            
+            // Show constraint violations
+            if (!violations.valid) {
+                violations.violations.forEach(violationType => {
+                    this.columnLayoutManager.showConstraintViolation(this.selectedLayer, violationType);
+                });
+            }
+            
+            // Show snap feedback only if snapping occurred
+            if (constrainedPosition.snapped && !disableSnap) {
+                this.showSnapFeedback(this.selectedLayer, constrainedPosition.x, constrainedPosition.y);
+            } else {
+                this.hideSnapFeedback();
+            }
             
             this.updateLayerElement(this.selectedLayer);
             this.updatePropertiesPanel();
@@ -1194,6 +1275,107 @@ class PosterEditor {
         this.isDragging = false;
         this.isResizing = false;
         this.resizeHandle = null;
+        
+        // Hide snap feedback when dragging ends
+        this.hideSnapFeedback();
+    }
+
+    
+    showSnapFeedback(layer, x, y) {
+        this.hideSnapFeedback();
+        
+        const snapLines = this.columnLayoutManager.getSnapLines(layer, x, y);
+        
+        // Create vertical snap lines
+        snapLines.vertical.forEach(line => {
+            const lineElement = document.createElement('div');
+            lineElement.className = 'snap-line vertical';
+            lineElement.style.position = 'absolute';
+            lineElement.style.left = line.x + 'px';
+            lineElement.style.top = '0px';
+            lineElement.style.width = '1px';
+            lineElement.style.height = this.canvas.offsetHeight + 'px';
+            lineElement.style.backgroundColor = '#3b82f6';
+            lineElement.style.pointerEvents = 'none';
+            lineElement.style.zIndex = '1000';
+            this.canvas.appendChild(lineElement);
+        });
+        
+        // Create horizontal snap lines
+        snapLines.horizontal.forEach(line => {
+            const lineElement = document.createElement('div');
+            lineElement.className = 'snap-line horizontal';
+            lineElement.style.position = 'absolute';
+            lineElement.style.left = '0px';
+            lineElement.style.top = line.y + 'px';
+            lineElement.style.width = this.canvas.offsetWidth + 'px';
+            lineElement.style.height = '1px';
+            lineElement.style.backgroundColor = '#3b82f6';
+            lineElement.style.pointerEvents = 'none';
+            lineElement.style.zIndex = '1000';
+            this.canvas.appendChild(lineElement);
+        });
+    }
+    
+    hideSnapFeedback() {
+        const snapLines = this.canvas.querySelectorAll('.snap-line');
+        snapLines.forEach(line => line.remove());
+    }
+    
+    showGridGuides() {
+        if (!this.columnLayoutManager.magneticGrid.showGuides) return;
+        
+        this.hideGridGuides();
+        
+        const gridSize = this.columnLayoutManager.magneticGrid.gridSize;
+        const canvasWidth = this.canvas.offsetWidth;
+        const canvasHeight = this.canvas.offsetHeight;
+        
+        // Create vertical grid lines
+        for (let x = 0; x <= canvasWidth; x += gridSize) {
+            const line = document.createElement('div');
+            line.className = 'grid-guide vertical';
+            line.style.position = 'absolute';
+            line.style.left = x + 'px';
+            line.style.top = '0px';
+            line.style.width = '1px';
+            line.style.height = canvasHeight + 'px';
+            line.style.backgroundColor = '#e5e7eb';
+            line.style.opacity = '0.5';
+            line.style.pointerEvents = 'none';
+            line.style.zIndex = '1';
+            this.canvas.appendChild(line);
+        }
+        
+        // Create horizontal grid lines
+        for (let y = 0; y <= canvasHeight; y += gridSize) {
+            const line = document.createElement('div');
+            line.className = 'grid-guide horizontal';
+            line.style.position = 'absolute';
+            line.style.left = '0px';
+            line.style.top = y + 'px';
+            line.style.width = canvasWidth + 'px';
+            line.style.height = '1px';
+            line.style.backgroundColor = '#e5e7eb';
+            line.style.opacity = '0.5';
+            line.style.pointerEvents = 'none';
+            line.style.zIndex = '1';
+            this.canvas.appendChild(line);
+        }
+    }
+    
+    hideGridGuides() {
+        const gridGuides = this.canvas.querySelectorAll('.grid-guide');
+        gridGuides.forEach(guide => guide.remove());
+    }
+    
+    toggleGridGuides() {
+        this.columnLayoutManager.magneticGrid.showGuides = !this.columnLayoutManager.magneticGrid.showGuides;
+        if (this.columnLayoutManager.magneticGrid.showGuides) {
+            this.showGridGuides();
+        } else {
+            this.hideGridGuides();
+        }
     }
     
     startResize(e, position) {
@@ -1232,18 +1414,27 @@ class PosterEditor {
             newWidth = x - layer.x;
         }
         
-        // Apply layout constraints
+        // Apply layout constraints for resizing
         const constrainedSize = this.columnLayoutManager.validateResize(layer, newWidth, newHeight);
         
+        // Use constrained width and height
         newWidth = constrainedSize.width;
         newHeight = constrainedSize.height;
+        
+        // For fixed elements, update X position if needed
+        if (this.columnLayoutManager.isFixedElement(layer)) {
+            const config = this.layoutConfig;
+            newX = config.margins.left; // Fixed elements start at left margin
+        } else {
+            // For section elements, maintain column position
+            const columnPos = this.columnLayoutManager.getColumnPosition(layer.columnIndex || 0);
+            newX = columnPos.x;
+        }
+        
         newX = Math.max(0, Math.min(newX, this.canvas.offsetWidth - newWidth));
         newY = Math.max(0, Math.min(newY, this.canvas.offsetHeight - newHeight));
         
-        // Re-validate position after constraint adjustments
-        const constrainedPosition = this.columnLayoutManager.validateDrag(layer, newX, newY);
-        
-        layer.x = constrainedPosition.x;
+        layer.x = newX;
         layer.y = newY;
         layer.width = newWidth;
         layer.height = newHeight;
@@ -1260,8 +1451,8 @@ class PosterEditor {
                 this.canvas.style.background = '#ffffff';
                 // Add title
                 this.addPosterElement('title');
-                // Add author with slight delay to ensure proper layering
-                setTimeout(() => this.addPosterElement('author'), 50);
+                // Add affiliation with slight delay to ensure proper layering
+                setTimeout(() => this.addPosterElement('affiliation'), 50);
                 break;
                 
             default:
@@ -1467,7 +1658,162 @@ class PosterEditor {
 class ColumnLayoutManager {
     constructor(posterEditor) {
         this.posterEditor = posterEditor;
-        this.fixedElementTypes = ['title', 'author'];
+        // CLAUDE.MD仕様に従って修正: title, affiliation が固定要素
+        this.fixedElementTypes = ['title', 'affiliation'];
+        this.initializeMagneticGrid();
+    }
+    
+    initializeMagneticGrid() {
+        this.magneticGrid = {
+            enabled: true,
+            snapDistance: 10, // pixels
+            gridSize: 20, // pixels - size of grid squares
+            showGuides: true
+        };
+    }
+
+    snapToGrid(x, y) {
+        if (!this.magneticGrid.enabled) {
+            return { x, y };
+        }
+        
+        const gridSize = this.magneticGrid.gridSize;
+        const snapDistance = this.magneticGrid.snapDistance;
+        
+        // Calculate nearest grid points
+        const nearestGridX = Math.round(x / gridSize) * gridSize;
+        const nearestGridY = Math.round(y / gridSize) * gridSize;
+        
+        // Check if within snap distance
+        const distanceX = Math.abs(x - nearestGridX);
+        const distanceY = Math.abs(y - nearestGridY);
+        
+        return {
+            x: distanceX <= snapDistance ? nearestGridX : x,
+            y: distanceY <= snapDistance ? nearestGridY : y,
+            snapped: distanceX <= snapDistance || distanceY <= snapDistance
+        };
+    }
+    
+    snapToElements(layer, x, y) {
+        if (!this.magneticGrid.enabled) {
+            return { x, y };
+        }
+        
+        const snapDistance = this.magneticGrid.snapDistance;
+        const otherLayers = this.posterEditor.layers.filter(l => l.id !== layer.id);
+        let snappedX = x;
+        let snappedY = y;
+        let snapped = false;
+        
+        for (const otherLayer of otherLayers) {
+            // Check for horizontal alignment (left edges)
+            if (Math.abs(x - otherLayer.x) <= snapDistance) {
+                snappedX = otherLayer.x;
+                snapped = true;
+            }
+            // Check for horizontal alignment (right edges)
+            else if (Math.abs((x + layer.width) - (otherLayer.x + otherLayer.width)) <= snapDistance) {
+                snappedX = otherLayer.x + otherLayer.width - layer.width;
+                snapped = true;
+            }
+            // Check for horizontal center alignment
+            else if (Math.abs((x + layer.width/2) - (otherLayer.x + otherLayer.width/2)) <= snapDistance) {
+                snappedX = otherLayer.x + otherLayer.width/2 - layer.width/2;
+                snapped = true;
+            }
+            
+            // Check for vertical alignment (top edges)
+            if (Math.abs(y - otherLayer.y) <= snapDistance) {
+                snappedY = otherLayer.y;
+                snapped = true;
+            }
+            // Check for vertical alignment (bottom edges)
+            else if (Math.abs((y + layer.height) - (otherLayer.y + otherLayer.height)) <= snapDistance) {
+                snappedY = otherLayer.y + otherLayer.height - layer.height;
+                snapped = true;
+            }
+            // Check for vertical center alignment
+            else if (Math.abs((y + layer.height/2) - (otherLayer.y + otherLayer.height/2)) <= snapDistance) {
+                snappedY = otherLayer.y + otherLayer.height/2 - layer.height/2;
+                snapped = true;
+            }
+        }
+        
+        return { x: snappedX, y: snappedY, snapped };
+    }
+    
+    getSnapLines(layer, x, y) {
+        const snapDistance = this.magneticGrid.snapDistance;
+        const otherLayers = this.posterEditor.layers.filter(l => l.id !== layer.id);
+        const snapLines = {
+            vertical: [],
+            horizontal: []
+        };
+        
+        for (const otherLayer of otherLayers) {
+            // Vertical snap lines
+            if (Math.abs(x - otherLayer.x) <= snapDistance) {
+                snapLines.vertical.push({ x: otherLayer.x, type: 'left' });
+            }
+            if (Math.abs((x + layer.width) - (otherLayer.x + otherLayer.width)) <= snapDistance) {
+                snapLines.vertical.push({ x: otherLayer.x + otherLayer.width, type: 'right' });
+            }
+            if (Math.abs((x + layer.width/2) - (otherLayer.x + otherLayer.width/2)) <= snapDistance) {
+                snapLines.vertical.push({ x: otherLayer.x + otherLayer.width/2, type: 'center' });
+            }
+            
+            // Horizontal snap lines
+            if (Math.abs(y - otherLayer.y) <= snapDistance) {
+                snapLines.horizontal.push({ y: otherLayer.y, type: 'top' });
+            }
+            if (Math.abs((y + layer.height) - (otherLayer.y + otherLayer.height)) <= snapDistance) {
+                snapLines.horizontal.push({ y: otherLayer.y + otherLayer.height, type: 'bottom' });
+            }
+            if (Math.abs((y + layer.height/2) - (otherLayer.y + otherLayer.height/2)) <= snapDistance) {
+                snapLines.horizontal.push({ y: otherLayer.y + otherLayer.height/2, type: 'center' });
+            }
+        }
+        
+        return snapLines;
+    }
+
+    
+    showConstraintViolation(layer, violationType) {
+        const messages = {
+            horizontalMove: {
+                message: "この要素は横移動できません",
+                guide: "縦方向のみ移動可能です"
+            },
+            columnWidth: {
+                message: "幅はカラム内で統一されています", 
+                guide: "高さの調整は可能です"
+            }
+        };
+        
+        const violation = messages[violationType];
+        if (violation && this.posterEditor.showNotification) {
+            this.posterEditor.showNotification(violation.message + " - " + violation.guide, 'warning');
+        }
+    }
+    
+    validateConstraintViolation(layer, newX, newY) {
+        if (this.isFixedElement(layer)) {
+            return { valid: true };
+        }
+        
+        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
+        let violations = [];
+        
+        // Check for horizontal movement violation
+        if (Math.abs(newX - columnPos.x) > 5) {
+            violations.push('horizontalMove');
+        }
+        
+        return {
+            valid: violations.length === 0,
+            violations: violations
+        };
     }
     
     getCanvasDimensions() {
@@ -1499,7 +1845,7 @@ class ColumnLayoutManager {
     getContentStartY() {
         const config = this.posterEditor.layoutConfig;
         const titleElements = this.posterEditor.layers.filter(layer => 
-            this.fixedElementTypes.includes(layer.elementType));
+            this.fixedElementTypes.includes(layer.type)); // elementType → type に修正
         
         let maxY = config.margins.top;
         titleElements.forEach(element => {
@@ -1511,7 +1857,8 @@ class ColumnLayoutManager {
     }
     
     isFixedElement(layer) {
-        return this.fixedElementTypes.includes(layer.elementType);
+        // layer.type プロパティを使用して判定（CLAUDE.MD仕様に合わせる）
+        return this.fixedElementTypes.includes(layer.type);
     }
     
     redistributeElements() {
@@ -1541,8 +1888,9 @@ class ColumnLayoutManager {
         this.posterEditor.layers
             .filter(layer => this.isFixedElement(layer))
             .sort((a, b) => {
-                const order = { 'title': 0, 'author': 1 };
-                return order[a.elementType] - order[b.elementType];
+                // CLAUDE.MD仕様に従い、title → affiliation の順序
+                const order = { 'title': 0, 'affiliation': 1 };
+                return order[a.type] - order[b.type];
             })
             .forEach(layer => {
                 layer.x = config.margins.left;
@@ -1559,13 +1907,12 @@ class ColumnLayoutManager {
         
         // Group elements by their target column
         const columnGroups = Array.from({ length: config.columns }, () => []);
-        let currentColumn = 0;
         
-        columnElements.forEach(element => {
+        columnElements.forEach((element, index) => {
             // Assign element to column (round-robin for now)
-            element.columnIndex = currentColumn;
-            columnGroups[currentColumn].push(element);
-            currentColumn = (currentColumn + 1) % config.columns;
+            const columnIndex = element.columnIndex !== undefined ? element.columnIndex : index % config.columns;
+            element.columnIndex = columnIndex;
+            columnGroups[columnIndex].push(element);
         });
         
         // Position elements within each column
@@ -1577,6 +1924,7 @@ class ColumnLayoutManager {
                 element.x = columnPos.x;
                 element.y = currentY;
                 element.width = columnPos.width;
+                element.columnIndex = columnIndex;
                 
                 // Apply constraints
                 this.applyElementConstraints(element);
@@ -1605,32 +1953,67 @@ class ColumnLayoutManager {
         }
     }
     
-    validateDrag(layer, newX, newY) {
-        // Fixed elements can move freely
-        if (this.isFixedElement(layer)) {
-            return { x: newX, y: newY, valid: true };
+    validateDrag(layer, newX, newY, disableSnap = false) {
+        let snappedPos = { x: newX, y: newY, snapped: false };
+        
+        // Apply magnetic snapping only if not disabled
+        if (!disableSnap && this.magneticGrid.enabled) {
+            snappedPos = this.snapToGrid(newX, newY);
+            const elementSnap = this.snapToElements(layer, snappedPos.x, snappedPos.y);
+            
+            // Use element snapping if it occurred, otherwise use grid snapping
+            if (elementSnap.snapped) {
+                snappedPos = elementSnap;
+            }
         }
         
-        // Column elements can only move vertically
+        // Fixed elements (title, affiliation) can move freely (with/without snapping)
+        if (this.isFixedElement(layer)) {
+            // 固定要素は100%幅を保持
+            const config = this.posterEditor.layoutConfig;
+            const canvasDims = this.getCanvasDimensions();
+            const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
+            
+            return { 
+                x: snappedPos.x, 
+                y: snappedPos.y, 
+                width: contentWidth,
+                valid: true,
+                snapped: snappedPos.snapped
+            };
+        }
+        
+        // Section elements: 横移動禁止、カラム幅統一
         const columnPos = this.getColumnPosition(layer.columnIndex || 0);
         return {
-            x: columnPos.x, // Force to column position
-            y: newY,        // Allow vertical movement
-            valid: true
+            x: columnPos.x, // Force to column position - 横移動禁止
+            y: snappedPos.y, // Allow vertical movement with/without snapping
+            width: columnPos.width, // カラム幅統一
+            valid: true,
+            snapped: snappedPos.snapped
         };
     }
     
     validateResize(layer, newWidth, newHeight) {
-        // Fixed elements can resize freely
+        // Fixed elements (title, affiliation) can resize freely
         if (this.isFixedElement(layer)) {
-            return { width: newWidth, height: newHeight, valid: true };
+            // 固定要素は100%幅を保持
+            const config = this.posterEditor.layoutConfig;
+            const canvasDims = this.getCanvasDimensions();
+            const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
+            
+            return { 
+                width: contentWidth, 
+                height: Math.max(newHeight, 60),
+                valid: true 
+            };
         }
         
-        // Column elements have fixed width
+        // Section elements have fixed width (column width)
         const columnPos = this.getColumnPosition(layer.columnIndex || 0);
         return {
-            width: columnPos.width, // Force to column width
-            height: Math.max(newHeight, 60), // Allow height changes with minimum
+            width: columnPos.width, // Force to column width - カラム幅統一
+            height: Math.max(newHeight, 80), // Allow height changes with minimum
             valid: true
         };
     }
