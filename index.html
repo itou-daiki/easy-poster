@@ -8,8 +8,8 @@
     <style id="printSize"></style>
     <script defer src="project.js"></script>
     <script defer src="script.js"></script>
-    <script async src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script async src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script defer src="vendor/html2canvas-1.4.1.min.js"></script>
+    <script defer src="vendor/jspdf-2.5.1.umd.min.js"></script>
 </head>
 <body>
     <div class="app-container">
@@ -20,7 +20,7 @@
                 <span id="saveStatus" role="status"></span>
             </div>
             <nav class="header-actions" aria-label="作品">
-                <button id="newBtn">新規</button>
+                <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">新規・ひな形</button>
                 <button id="importBtn">開く</button>
                 <button id="saveProjectBtn" title="再編集用の作品ファイルを保存">作品を保存</button>
                 <button id="previewBtn" aria-pressed="false">プレビュー</button>
@@ -75,6 +75,7 @@
                 </nav>
                 <div id="paperPanel">
                     <h2>レイアウト</h2>
+                    <p class="howto" hidden></p>
                     <div id="templateChoices" class="choices">
                         <button data-template="main">本探究</button>
                         <button data-template="pre">プレ探究</button>
@@ -82,7 +83,7 @@
                         <button data-template="academic">研究発表</button>
                         <button data-template="blank">白紙</button>
                     </div>
-                    <button id="browseTemplates">中間・最終発表などの雛形一覧</button>
+                    <button id="browseTemplates">ひな形をすべて見る（11種類）</button>
                     <h2>用紙設定</h2>
                     <label for="posterSize">サイズ</label>
                     <select id="posterSize">
@@ -139,9 +140,9 @@
             </aside>
         </main>
     </div>
-    <dialog id="newDialog">
-        <h2>新しいポスター</h2>
-        <p>紙面の種類を選んでください。現在の作品は「戻す」で復元できます。</p>
+    <dialog id="newDialog" aria-labelledby="templateHeading">
+        <h2 id="templateHeading">新しいポスターのひな形（11種類）</h2>
+        <p>発表の種類と、結果を載せる欄の数で選びます。今の作品に戻るときは「戻す」を押します。</p>
         <div id="newChoices">
             <h3>探究活動</h3>
             <div class="choices" id="studyChoices"></div>

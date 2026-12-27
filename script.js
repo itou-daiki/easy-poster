@@ -245,6 +245,15 @@ function zoomBy(factor) {
 function showPanel(view) {
     currentView = view;
     $('paperPanel').hidden = view !== 'paper';
+    if (view === 'paper') {
+        const hint = document.querySelector('.howto');
+        const hasDefaultTitle = model.layers.some(layer =>
+            layer.type === 'title' && layer.visible && layer.text === '研究タイトル');
+        hint.hidden = model.layers.length > 0 && !hasDefaultTitle;
+        hint.textContent = model.layers.length === 0
+            ? '「＋ 項目」から「題名」を選び、研究のタイトルを入力します。'
+            : '紙面の「研究タイトル」を選ぶと、題名を入力できます。続いて各欄を選び、本文を入力します。';
+    }
     $('propertiesPanel').hidden = view !== 'edit';
     $('mobileLayers').hidden = view !== 'layers';
     all('[data-view]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.view === view)));

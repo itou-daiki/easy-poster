@@ -340,6 +340,8 @@ test('本探究の紙面を完成し、端の欠け・グリッド・高解像�
     await q.keyboard.press('Escape');
     assert.equal(await q.isVisible('#overflowWarning'), false);
     if (process.env.CAPTURE_DIR) {
+        const edited = await download(q, '#saveProjectBtn');
+        await fs.writeFile(process.env.CAPTURE_DIR + '/learn-poster.eposter', edited);
         await q.waitForTimeout(4000);
         await q.screenshot({ path: process.env.CAPTURE_DIR + '/learn-easy-poster.png' });
     }
@@ -488,4 +490,34 @@ test('タブの一時保存が許可されなくてもファイルに保存で�
     await p.waitForSelector('#saveStatus:text("一時保存できません")');
     const project = JSON.parse(await download(p, '#saveProjectBtn'));
     assert.equal(project.layers.at(-1).text, '一時保存不可');
+});
+
+test('最初の操作でひな形11種にたどり着け、選ばずに戻れる', async t => {
+    for (const width of [320, 390, 1280]) {
+        const p = await open(t, width);
+        assert.match(await p.locator('.howto:visible').innerText(), /研究タイトル/);
+        const trigger = p.locator('#newBtn');
+        assert.match(await trigger.innerText(), /ひな形/);
+        await trigger.click();
+        assert.equal(await p.locator('#newChoices button[data-template]').count(), 11);
+        assert.match(await p.locator('#newDialog').innerText(), /11種類/);
+        if (width === 1280 && process.env.CAPTURE_DIR) await p.screenshot({ path: process.env.CAPTURE_DIR + '/learn-poster-choices.png' });
+        await p.keyboard.press('Escape');
+        assert.equal(await p.isVisible('#newDialog'), false);
+        await p.click('#templateChoices [data-template=blank]');
+        assert.match(await p.locator('.howto:visible').innerText(), /項目/);
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    }
+});
+
+test('配信元以外を遮断した教室でもPDFを作れる', async t => {
+    const p = await open(t);
+    const origin = new URL(p.url()).origin;
+    await p.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+    await p.reload();
+    assert.equal(await p.evaluate(() => Boolean(window.html2canvas && window.jspdf)), true);
+    await p.click('#exportBtn');
+    await p.selectOption('#exportFormat', 'pdf');
+    const pdf = await download(p, '#confirmExport');
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
 });

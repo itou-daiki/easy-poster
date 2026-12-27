@@ -99,6 +99,7 @@ p { margin: 0 0 12px; color: var(--muted); }
 .main-content > * { min-width: 0; min-height: 0; }
 .library, .inspector { overflow: auto; padding: 0 5px 14px; scrollbar-width: thin; }
 .quick, .choices, .pair, .segments { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.howto { font-size: 13px; line-height: 1.65; margin: 0 0 10px; color: var(--muted); }
 .quick { margin-bottom: 20px; }
 .quick h2 { grid-column: 1 / -1; margin-bottom: 2px; }
 .quick button { padding-inline: 3px; border-color: var(--blue); }
