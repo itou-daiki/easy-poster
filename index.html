@@ -1,340 +1,200 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>easyPoster</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>easyPoster | 研究ポスター作成</title>
     <link rel="stylesheet" href="styles.css">
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style id="printSize"></style>
+    <script defer src="project.js"></script>
+    <script defer src="script.js"></script>
+    <script async src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script async src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
     <div class="app-container">
-        <!-- Header -->
-        <header class="header">
-            <div class="header-content">
-                <h1 class="logo">
-                    <i class="fas fa-palette"></i>
-                    easyPoster - ポスター作成ツール
-                </h1>
-                <div class="header-actions">
-                    <button class="btn btn-outline" id="importBtn">
-                        <i class="fas fa-file-import"></i>
-                        インポート
-                    </button>
-                    <button class="btn btn-outline" id="saveProjectBtn">
-                        <i class="fas fa-save"></i>
-                        保存
-                    </button>
-                    <button class="btn btn-secondary" id="previewBtn">
-                        <i class="fas fa-eye"></i>
-                        プレビュー
-                    </button>
-                    <button class="btn btn-primary" id="exportBtn">
-                        <i class="fas fa-download"></i>
-                        画像出力
-                    </button>
-                </div>
+        <header class="header-content">
+            <div class="brand"><h1>easyPoster</h1><p>研究ポスター作成</p></div>
+            <div class="file-status">
+                <input id="projectTitle" aria-label="作品名" maxlength="100" value="無題のポスター">
+                <span id="saveStatus" role="status"></span>
             </div>
+            <nav class="header-actions" aria-label="作品">
+                <button id="newBtn">新規</button>
+                <button id="importBtn">開く</button>
+                <button id="saveProjectBtn" title="再編集用の作品ファイルを保存">作品を保存</button>
+                <button id="previewBtn" aria-pressed="false">プレビュー</button>
+                <button id="exportBtn" class="btn-primary">出力・印刷</button>
+            </nav>
+            <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
         </header>
-
-        <!-- Main Content -->
-        <div class="main-content">
-            <!-- Sidebar -->
-            <aside class="sidebar">
-                <div class="sidebar-section">
-                    <h3 class="sidebar-title">
-                        <i class="fas fa-layer-group"></i>
-                        レイヤー
-                    </h3>
-                    <div class="layers-list" id="layersList">
-                        <!-- Layers will be dynamically added here -->
-                    </div>
-                    <button class="btn btn-outline add-layer-btn" id="addTextBtn">
-                        <i class="fas fa-plus"></i>
-                        テキストを追加
-                    </button>
-                    <button class="btn btn-outline add-layer-btn" id="addImageBtn">
-                        <i class="fas fa-image"></i>
-                        画像を追加
-                    </button>
+        <div id="draft" hidden>
+            <strong>このタブに作業中の作品があります。</strong>
+            <button id="restoreDraft" class="btn-primary">続きを開く</button>
+            <button id="discardDraft">破棄する</button>
+        </div>
+        <main class="main-content">
+            <aside class="library">
+                <div class="quick">
+                    <h2>追加</h2>
+                    <button id="addTextBtn">文字</button>
+                    <button id="addImageBtn">画像</button>
+                    <button id="addTableBtn">表</button>
+                    <button id="addSectionBtn">項目</button>
                 </div>
-
-                <div class="sidebar-section">
-                    <h3 class="sidebar-title">
-                        <i class="fas fa-paint-brush"></i>
-                        背景
-                    </h3>
-                    <div class="background-controls">
-                        <div class="control-group">
-                            <label>背景色</label>
-                            <input type="color" id="bgColor" value="#ffffff">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="sidebar-section">
-                    <h3 class="sidebar-title">
-                        <i class="fas fa-cog"></i>
-                        レイアウト設定
-                    </h3>
-                    
-                    <!-- Orientation Controls -->
-                    <div class="control-group">
-                        <label>用紙方向</label>
-                        <div class="radio-group">
-                            <div class="radio-option">
-                                <input type="radio" id="orientationPortrait" name="orientation" value="portrait" checked>
-                                <label for="orientationPortrait" class="radio-label">
-                                    <i class="fas fa-mobile-alt"></i>
-                                    縦向き
-                                </label>
-                            </div>
-                            <div class="radio-option">
-                                <input type="radio" id="orientationLandscape" name="orientation" value="landscape">
-                                <label for="orientationLandscape" class="radio-label">
-                                    <i class="fas fa-tablet-alt"></i>
-                                    横向き
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Column Layout Controls -->
-                    <div class="control-group">
-                        <label>カラム数</label>
-                        <div class="radio-group">
-                            <div class="radio-option">
-                                <input type="radio" id="columns1" name="columns" value="1" checked>
-                                <label for="columns1" class="radio-label">
-                                    <i class="fas fa-square"></i>
-                                    1段
-                                </label>
-                            </div>
-                            <div class="radio-option">
-                                <input type="radio" id="columns2" name="columns" value="2">
-                                <label for="columns2" class="radio-label">
-                                    <i class="fas fa-columns"></i>
-                                    2段
-                                </label>
-                            </div>
-                            <div class="radio-option">
-                                <input type="radio" id="columns3" name="columns" value="3">
-                                <label for="columns3" class="radio-label">
-                                    <i class="fas fa-th-large"></i>
-                                    3段
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Column Gap Control -->
-                    <div class="control-group" id="columnGapGroup">
-                        <label>カラム間隔 (<span id="gapValue">20</span>mm)</label>
-                        <input type="range" id="columnGap" min="10" max="50" value="20" class="slider">
-                    </div>
-
-                    <div class="control-group">
-                        <label>サイズ</label>
-                        <select id="posterSize">
-                            <option value="a4">A4 (210×297mm)</option>
-                            <option value="a3">A3 (297×420mm)</option>
-                            <option value="letter">Letter (8.5×11")</option>
-                            <option value="square">正方形 (400×400px)</option>
-                            <option value="custom">カスタム</option>
-                        </select>
-                    </div>
-                    <div class="custom-size-controls" style="display: none;" id="customSizeControls">
-                        <div class="size-inputs">
-                            <input type="number" id="customWidth" placeholder="幅" min="100" max="2000">
-                            <input type="number" id="customHeight" placeholder="高さ" min="100" max="2000">
-                        </div>
-                    </div>
-                    
-                    <!-- Magnetic Grid Settings -->
-                    <div class="control-group magnetic-settings">
-                        <label>
-                            <i class="fas fa-magnet"></i>
-                            マグネティック設定
-                        </label>
-                        <div class="checkbox-group">
-                            <div class="checkbox-option">
-                                <input type="checkbox" id="magneticEnabled" checked>
-                                <label for="magneticEnabled" class="checkbox-label">
-                                    スナップを有効化
-                                </label>
-                            </div>
-                            <div class="checkbox-option">
-                                <input type="checkbox" id="gridGuidesEnabled" checked>
-                                <label for="gridGuidesEnabled" class="checkbox-label">
-                                    グリッドガイド表示
-                                </label>
-                            </div>
-                        </div>
-                        <div class="control-group">
-                            <label>スナップ距離 (<span id="snapDistanceValue">10</span>px)</label>
-                            <input type="range" id="snapDistance" min="5" max="30" value="10" class="slider">
-                        </div>
-                        <div class="control-group">
-                            <label>グリッドサイズ (<span id="gridSizeValue">20</span>px)</label>
-                            <input type="range" id="gridSize" min="10" max="50" value="20" class="slider">
-                        </div>
-                        <div class="magnetic-help">
-                            <p><i class="fas fa-info-circle"></i> Shiftキーを押しながらドラッグでスナップを一時無効化</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="sidebar-section">
-                    <h3 class="sidebar-title">
-                        <i class="fas fa-clipboard-list"></i>
-                        ポスター要素
-                    </h3>
-                    <div class="poster-elements-grid">
-                        <button class="element-btn" data-element="title">
-                            <i class="fas fa-heading"></i>
-                            <span>タイトル</span>
-                        </button>
-                        <button class="element-btn" data-element="affiliation">
-                            <i class="fas fa-user"></i>
-                            <span>著者・所属</span>
-                        </button>
-                        <button class="element-btn" data-element="abstract">
-                            <i class="fas fa-file-text"></i>
-                            <span>概要</span>
-                        </button>
-                        <button class="element-btn" data-element="background">
-                            <i class="fas fa-info-circle"></i>
-                            <span>背景</span>
-                        </button>
-                        <button class="element-btn" data-element="method">
-                            <i class="fas fa-cogs"></i>
-                            <span>研究の方法</span>
-                        </button>
-                        <button class="element-btn" data-element="results">
-                            <i class="fas fa-chart-bar"></i>
-                            <span>結果</span>
-                        </button>
-                        <button class="element-btn" data-element="discussion">
-                            <i class="fas fa-comments"></i>
-                            <span>考察</span>
-                        </button>
-                        <button class="element-btn" data-element="conclusion">
-                            <i class="fas fa-flag-checkered"></i>
-                            <span>まとめ</span>
-                        </button>
-                        <button class="element-btn" data-element="references">
-                            <i class="fas fa-book"></i>
-                            <span>引用参考文献</span>
-                        </button>
-                        <button class="element-btn" data-element="acknowledgments">
-                            <i class="fas fa-heart"></i>
-                            <span>謝辞</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="sidebar-section">
-                    <h3 class="sidebar-title">
-                        <i class="fas fa-th-large"></i>
-                        テンプレート
-                    </h3>
-                    <div class="templates-grid">
-                        <div class="template-item" data-template="blank">
-                            <div class="template-preview blank"></div>
-                            <span>空白</span>
-                        </div>
-                        <div class="template-item" data-template="academic">
-                            <div class="template-preview academic"></div>
-                            <span>学術ポスター</span>
-                        </div>
-                    </div>
+                <div class="layer-panel">
+                    <h2>配置した要素</h2>
+                    <div id="layersList"></div>
                 </div>
             </aside>
-
-            <!-- Canvas Area -->
-            <div class="canvas-container">
-                <div class="canvas-wrapper">
-                    <div class="canvas" id="posterCanvas">
-                        <!-- Poster elements will be added here -->
-                    </div>
-                </div>
+            <section class="workspace" aria-label="ポスター">
                 <div class="canvas-tools">
-                    <button class="tool-btn" id="undoBtn" title="元に戻す">
-                        <i class="fas fa-undo"></i>
-                    </button>
-                    <button class="tool-btn" id="redoBtn" title="やり直し">
-                        <i class="fas fa-redo"></i>
-                    </button>
-                    <button class="tool-btn" id="zoomInBtn" title="拡大">
-                        <i class="fas fa-search-plus"></i>
-                    </button>
-                    <button class="tool-btn" id="zoomOutBtn" title="縮小">
-                        <i class="fas fa-search-minus"></i>
-                    </button>
-                    <button class="tool-btn" id="fitToScreenBtn" title="画面に合わせる">
-                        <i class="fas fa-expand-arrows-alt"></i>
-                    </button>
+                    <button id="undoBtn" title="元に戻す">戻す</button>
+                    <button id="redoBtn">やり直す</button>
+                    <button id="zoomOutBtn" aria-label="縮小">−</button>
+                    <output id="zoomValue"></output>
+                    <button id="zoomInBtn" aria-label="拡大">＋</button>
+                    <button id="fitToScreenBtn">全体表示</button>
+                    <button id="focusBtn" title="両側のパネルを隠す">広く使う</button>
                 </div>
+                <div class="canvas-wrapper">
+                    <div class="canvas-scale"><div class="canvas" id="posterCanvas"></div></div>
+                </div>
+                <div class="status-row">
+                    <span id="paperInfo"></span>
+                    <button id="overflowWarning" hidden></button>
+                    <button id="panBtn" aria-pressed="false" hidden>紙面を移動</button>
+                    <span id="actionHint">文字をダブルクリックで編集</span>
+                </div>
+            </section>
+            <aside class="inspector">
+                <nav class="inspector-tabs" aria-label="設定">
+                    <button data-view="paper" aria-pressed="true">用紙</button>
+                    <button data-view="edit" aria-pressed="false">編集</button>
+                    <button data-view="layers" aria-pressed="false">要素一覧</button>
+                </nav>
+                <div id="paperPanel">
+                    <h2>レイアウト</h2>
+                    <div id="templateChoices" class="choices">
+                        <button data-template="main">本探究</button>
+                        <button data-template="pre">プレ探究</button>
+                        <button data-template="plan">構想発表</button>
+                        <button data-template="academic">研究発表</button>
+                        <button data-template="blank">白紙</button>
+                    </div>
+                    <button id="browseTemplates">中間・最終発表などの雛形一覧</button>
+                    <h2>用紙設定</h2>
+                    <label for="posterSize">サイズ</label>
+                    <select id="posterSize">
+                        <option value="a2">A2（420 × 594 mm）</option>
+                        <option value="a3">A3（297 × 420 mm）</option>
+                        <option value="a4">A4（210 × 297 mm）</option>
+                        <option value="letter">レター</option>
+                        <option value="square">正方形（400 × 400）</option>
+                        <option value="custom">カスタム</option>
+                    </select>
+                    <div id="customSizeControls" hidden>
+                        <div class="pair">
+                            <label>幅 (px)<input type="number" id="customWidth" value="400" required min="100" max="2000"></label>
+                            <label>高さ (px)<input type="number" id="customHeight" value="400" required min="100" max="2000"></label>
+                        </div>
+                        <p id="sizeError" role="alert" hidden>幅と高さは100〜2000の整数で指定してください。変更は未反映です。</p>
+                    </div>
+                    <fieldset>
+                        <legend>向き</legend>
+                        <div class="segments">
+                            <input type="radio" name="orientation" id="orientationPortrait" value="portrait" checked><label for="orientationPortrait">縦向き</label>
+                            <input type="radio" name="orientation" id="orientationLandscape" value="landscape"><label for="orientationLandscape">横向き</label>
+                        </div>
+                    </fieldset>
+                    <label class="swatch">背景色<input type="color" id="bgColor"></label>
+                    <details>
+                        <summary>段組を組み直す</summary>
+                        <p>項目を同じ高さで並べ直します。画像・文字・表の位置は変わりません。</p>
+                        <fieldset>
+                            <legend>段数</legend>
+                            <div class="segments">
+                                <input type="radio" id="columns1" name="columns" value="1"><label for="columns1">1段</label>
+                                <input type="radio" id="columns2" name="columns" value="2"><label for="columns2">2段</label>
+                                <input type="radio" id="columns3" name="columns" value="3"><label for="columns3">3段</label>
+                            </div>
+                        </fieldset>
+                        <label for="columnGap">間隔 <span id="gapValue"></span> px</label>
+                        <input id="columnGap" type="range" min="0" max="100">
+                    </details>
+                    <details>
+                        <summary>グリッドと吸着</summary>
+                        <label><input type="checkbox" id="gridGuidesEnabled">補助線を表示</label>
+                        <label><input type="checkbox" id="magneticEnabled">位置を揃える</label>
+                        <label for="gridSize">間隔 <span id="gridSizeValue"></span> px</label>
+                        <input type="range" id="gridSize" min="5" max="100">
+                        <label for="snapDistance">吸着距離 <span id="snapDistanceValue"></span> px</label>
+                        <input type="range" id="snapDistance" min="1" max="30">
+                    </details>
+                </div>
+                <div id="propertiesPanel" hidden>
+                    <div id="propertiesContent"></div>
+                </div>
+                <div id="mobileLayers" hidden></div>
+            </aside>
+        </main>
+    </div>
+    <dialog id="newDialog">
+        <h2>新しいポスター</h2>
+        <p>紙面の種類を選んでください。現在の作品は「戻す」で復元できます。</p>
+        <div id="newChoices">
+            <h3>探究活動</h3>
+            <div class="choices" id="studyChoices"></div>
+            <h3>課題研究の中間発表</h3>
+            <div class="choices">
+                <button data-template="z">Z型・結果1つ</button>
+                <button data-template="n">N型・結果1つ</button>
+                <button data-template="n2">N型・結果2つ</button>
+                <button data-template="n2summary">N型・結果2つと要約</button>
             </div>
-
-            <!-- Properties Panel -->
-            <div class="properties-panel" id="propertiesPanel">
-                <h3 class="panel-title">プロパティ</h3>
-                <div class="properties-content" id="propertiesContent">
-                    <p class="no-selection">要素を選択してください</p>
-                </div>
+            <h3>課題研究の最終発表</h3>
+            <div class="choices">
+                <button data-template="wide2">横2段</button>
+                <button data-template="wide3">横3段</button>
             </div>
         </div>
-    </div>
-
-    <!-- Modals -->
-    <div class="modal" id="exportModal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>エクスポート</h2>
-                <button class="modal-close" id="closeExportModal">
-                    <i class="fas fa-times"></i>
-                </button>
-            </div>
-            <div class="modal-body">
-                <div class="export-options">
-                    <div class="control-group">
-                        <label>形式</label>
-                        <select id="exportFormat">
-                            <option value="png">PNG</option>
-                            <option value="jpg">JPEG</option>
-                            <option value="pdf">PDF</option>
-                        </select>
-                    </div>
-                    <div class="control-group">
-                        <label>品質</label>
-                        <select id="exportQuality">
-                            <option value="low">低品質 (72 DPI)</option>
-                            <option value="medium" selected>中品質 (150 DPI)</option>
-                            <option value="high">高品質 (300 DPI)</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="modal-actions">
-                    <button class="btn btn-secondary" id="cancelExport">キャンセル</button>
-                    <button class="btn btn-primary" id="confirmExport">
-                        <i class="fas fa-download"></i>
-                        ダウンロード
-                    </button>
-                </div>
-            </div>
+        <form method="dialog"><button>キャンセル</button></form>
+    </dialog>
+    <dialog id="sectionDialog">
+        <h2>項目を追加</h2>
+        <div class="choices">
+            <button data-element="title">題名</button>
+            <button data-element="affiliation">著者・所属</button>
+            <button data-element="abstract">概要</button>
+            <button data-element="background">背景</button>
+            <button data-element="purpose">目的</button>
+            <button data-element="method">研究の方法</button>
+            <button data-element="results">結果</button>
+            <button data-element="discussion">考察</button>
+            <button data-element="conclusion">まとめ</button>
+            <button data-element="references">引用参考文献</button>
+            <button data-element="acknowledgments">謝辞</button>
+            <button data-element="custom">自由な見出し</button>
         </div>
-    </div>
-
-    <!-- File input for image upload -->
-    <input type="file" id="imageUpload" accept="image/*" style="display: none;">
-    
-    <!-- File input for project import -->
-    <input type="file" id="projectImport" accept=".eposter" style="display: none;">
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="script.js"></script>
+        <form method="dialog"><button>キャンセル</button></form>
+    </dialog>
+    <dialog id="exportModal">
+        <h2>出力・印刷</h2>
+        <p id="exportWarning" role="status"></p>
+        <p>再編集するには「作品を保存」で .eposter ファイルを残してください。</p>
+        <label for="exportFormat">形式</label>
+        <select id="exportFormat"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="pdf">PDF</option></select>
+        <label for="exportQuality">解像度</label>
+        <select id="exportQuality"><option value="low">標準</option><option value="medium" selected>高精細</option><option value="high">印刷用</option></select>
+        <p id="exportSize"></p>
+        <div class="modal-actions">
+            <button id="cancelExport">キャンセル</button>
+            <button id="printBtn">印刷</button>
+            <button class="btn-primary" id="confirmExport">ダウンロード</button>
+        </div>
+    </dialog>
+    <input type="file" id="imageUpload" aria-label="画像ファイル" accept="image/*" hidden>
+    <input type="file" id="projectImport" aria-label="作品ファイル" accept=".eposter" hidden>
+    <div id="notification" role="status" hidden></div>
 </body>
 </html>

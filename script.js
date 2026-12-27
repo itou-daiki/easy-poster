@@ -1,2025 +1,1041 @@
-class PosterEditor {
-    constructor() {
-        this.canvas = document.getElementById('posterCanvas');
-        this.layersList = document.getElementById('layersList');
-        this.propertiesPanel = document.getElementById('propertiesContent');
-        
-        this.layers = [];
-        this.selectedLayer = null;
-        this.layerCounter = 0;
-        this.history = [];
-        this.historyIndex = -1;
-        this.zoom = 1;
-        
-        // Layout configuration
-        this.layoutConfig = {
-            orientation: 'portrait',
-            columns: 1,
-            columnGap: 20,
-            margins: {
-                top: 25,
-                right: 25,
-                bottom: 25,
-                left: 25
-            }
-        };
-        
-        this.columnLayoutManager = new ColumnLayoutManager(this);
-        
-        this.isDragging = false;
-        this.isResizing = false;
-        this.dragOffset = { x: 0, y: 0 };
-        this.resizeHandle = null;
-        
-        this.init();
-    }
-    
-    init() {
-        this.setupEventListeners();
-        this.setupCanvasSize();
-        this.updateColumnGapVisibility();
-        this.updateCanvasColumnClasses();
-        this.showGridGuides(); // Show grid guides initially
-        // Initialize layout management
-        this.columnLayoutManager.redistributeElements();
-        this.saveState();
-    }
-    
-    setupEventListeners() {
-        // Header buttons
-        document.getElementById('previewBtn').addEventListener('click', () => this.togglePreview());
-        document.getElementById('exportBtn').addEventListener('click', () => this.showExportModal());
-        document.getElementById('saveProjectBtn').addEventListener('click', () => this.saveProject());
-        document.getElementById('importBtn').addEventListener('click', () => this.triggerProjectImport());
-        
-        // Sidebar controls
-        document.getElementById('addTextBtn').addEventListener('click', () => this.addTextLayer());
-        document.getElementById('addImageBtn').addEventListener('click', () => this.triggerImageUpload());
-        
-        // Background controls
-        document.getElementById('bgColor').addEventListener('change', (e) => this.updateBackground());
-        
-        // Size controls
-        document.getElementById('posterSize').addEventListener('change', (e) => this.updateCanvasSize());
-        document.getElementById('customWidth').addEventListener('input', (e) => this.updateCanvasSize());
-        document.getElementById('customHeight').addEventListener('input', (e) => this.updateCanvasSize());
-        
-        // Layout controls
-        document.querySelectorAll('input[name="orientation"]').forEach(radio => {
-            radio.addEventListener('change', (e) => this.updateOrientation(e.target.value));
-        });
-        
-        document.querySelectorAll('input[name="columns"]').forEach(radio => {
-            radio.addEventListener('change', (e) => this.updateColumnCount(parseInt(e.target.value)));
-        });
-        
-        document.getElementById('columnGap').addEventListener('input', (e) => this.updateColumnGap(parseInt(e.target.value)));
-        
-        // Magnetic settings controls
-        document.getElementById('magneticEnabled').addEventListener('change', (e) => this.updateMagneticEnabled(e.target.checked));
-        document.getElementById('gridGuidesEnabled').addEventListener('change', (e) => this.updateGridGuidesEnabled(e.target.checked));
-        document.getElementById('snapDistance').addEventListener('input', (e) => this.updateSnapDistance(parseInt(e.target.value)));
-        document.getElementById('gridSize').addEventListener('input', (e) => this.updateGridSize(parseInt(e.target.value)));
-        
-        // Canvas tools
-        document.getElementById('undoBtn').addEventListener('click', () => this.undo());
-        document.getElementById('redoBtn').addEventListener('click', () => this.redo());
-        document.getElementById('zoomInBtn').addEventListener('click', () => this.zoomIn());
-        document.getElementById('zoomOutBtn').addEventListener('click', () => this.zoomOut());
-        document.getElementById('fitToScreenBtn').addEventListener('click', () => this.fitToScreen());
-        
-        // Template selection
-        document.querySelectorAll('.template-item').forEach(item => {
-            item.addEventListener('click', () => this.applyTemplate(item.dataset.template));
-        });
-        
-        // Poster element selection
-        setTimeout(() => {
-            document.querySelectorAll('.element-btn').forEach(btn => {
-                btn.addEventListener('click', () => this.addPosterElement(btn.dataset.element));
-            });
-        }, 100);
-        
-        // Canvas events
-        this.canvas.addEventListener('click', (e) => this.handleCanvasClick(e));
-        this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
-        document.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-        document.addEventListener('mouseup', (e) => this.handleMouseUp(e));
-        
-        // Image upload
-        document.getElementById('imageUpload').addEventListener('change', (e) => this.handleImageUpload(e));
-        
-        // Project import
-        document.getElementById('projectImport').addEventListener('change', (e) => this.handleProjectImport(e));
-        
-        // Export modal
-        document.getElementById('closeExportModal').addEventListener('click', () => this.hideExportModal());
-        document.getElementById('cancelExport').addEventListener('click', () => this.hideExportModal());
-        document.getElementById('confirmExport').addEventListener('click', () => this.exportPoster());
-        
-        // Keyboard shortcuts
-        document.addEventListener('keydown', (e) => this.handleKeyboard(e));
-        
-        // Click outside to deselect
-        document.addEventListener('click', (e) => {
-            if (!this.canvas.contains(e.target) && !e.target.closest('.properties-panel')) {
-                this.deselectAll();
-            }
-        });
-    }
-    
-    setupCanvasSize() {
-        const size = document.getElementById('posterSize').value;
-        this.updateCanvasSize();
-    }
-    
-    updateCanvasSize() {
-        const sizeSelect = document.getElementById('posterSize');
-        const customControls = document.getElementById('customSizeControls');
-        
-        if (sizeSelect.value === 'custom') {
-            customControls.style.display = 'block';
-            const width = document.getElementById('customWidth').value || 400;
-            const height = document.getElementById('customHeight').value || 400;
-            this.canvas.style.width = width + 'px';
-            this.canvas.style.height = height + 'px';
-        } else {
-            customControls.style.display = 'none';
-            const sizes = {
-                'a4': { width: 595, height: 842 },
-                'a3': { width: 842, height: 1191 },
-                'letter': { width: 612, height: 792 },
-                'square': { width: 400, height: 400 }
-            };
-            const size = sizes[sizeSelect.value];
-            this.canvas.style.width = size.width + 'px';
-            this.canvas.style.height = size.height + 'px';
-            this.canvas.className = sizeSelect.value === 'square' ? 'canvas square' : 'canvas';
-        }
-    }
-    
-    updateBackground() {
-        const bgColor = document.getElementById('bgColor').value;
-        this.canvas.style.background = bgColor;
-        this.saveState();
-    }
-    
-    updateOrientation(orientation) {
-        this.layoutConfig.orientation = orientation;
-        this.updateCanvasSizeForOrientation();
-        this.columnLayoutManager.redistributeElements();
-        this.saveState();
-    }
-    
-    updateColumnCount(columns) {
-        this.layoutConfig.columns = columns;
-        this.updateColumnGapVisibility();
-        this.updateCanvasColumnClasses();
-        this.columnLayoutManager.redistributeElements();
-        this.saveState();
-    }
-    
-    updateColumnGap(gap) {
-        this.layoutConfig.columnGap = gap;
-        document.getElementById('gapValue').textContent = gap;
-        this.columnLayoutManager.redistributeElements();
-        this.saveState();
-    }
+'use strict';
 
-    
-    updateMagneticEnabled(enabled) {
-        this.columnLayoutManager.magneticGrid.enabled = enabled;
-        if (enabled) {
-            this.showGridGuides();
-        } else {
-            this.hideGridGuides();
-            this.hideSnapFeedback();
-        }
-        this.saveState();
+const $ = id => document.getElementById(id);
+const all = selector => [...document.querySelectorAll(selector)];
+const paper = $('posterCanvas');
+const viewport = document.querySelector('.canvas-wrapper');
+const mobile = matchMedia('(max-width: 820px)');
+const draftKey = 'easyPoster.work.v2';
+const projectHistory = [];
+const labels = { title: '題名', affiliation: '所属・班', text: '文字', section: '項目', image: '画像', table: '表' };
+let model = createPoster();
+let selected = null;
+let zoom = 1;
+let fit = true;
+let pointer;
+let preview = false;
+let currentView = 'paper';
+let historyIndex = -1;
+let savedState;
+let draftTimer;
+let noticeTimer;
+let lastEdit;
+let replaceImage;
+let openGeneration = 0;
+
+function notify(message) {
+    $('notification').textContent = message;
+    $('notification').hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { $('notification').hidden = true; }, 3800);
+}
+
+function download(blob, extension) {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = (model.metadata.title.trim() || 'poster').replace(/[\\/:*?"<>|]/g, '_') + '.' + extension;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 12000);
+}
+
+// Only the current tab holds a recovery copy. Do not replace a pending recovery.
+function persistDraft() {
+    clearTimeout(draftTimer);
+    if (!$('draft').hidden || historyIndex < 0) return;
+    try {
+        sessionStorage.setItem(draftKey, JSON.stringify(model));
+        $('saveStatus').textContent = 'このタブに一時保存';
+        $('saveStatus').classList.remove('error');
+    } catch {
+        $('saveStatus').textContent = '一時保存できません。作品を保存してください';
+        $('saveStatus').classList.add('error');
     }
-    
-    updateGridGuidesEnabled(enabled) {
-        this.columnLayoutManager.magneticGrid.showGuides = enabled;
-        if (enabled) {
-            this.showGridGuides();
-        } else {
-            this.hideGridGuides();
-        }
+}
+
+function scheduleDraft() {
+    clearTimeout(draftTimer);
+    $('saveStatus').textContent = '一時保存中…';
+    draftTimer = setTimeout(persistDraft, 350);
+}
+
+// Layers are flat records. Large image strings stay shared between history entries.
+function snapshot(value) {
+    return {
+        ...value, canvas: { ...value.canvas }, metadata: { ...value.metadata },
+        settings: { ...value.settings, layout: { ...value.settings.layout }, grid: { ...value.settings.grid } },
+        layers: value.layers.map(layer => ({ ...layer }))
+    };
+}
+
+function commit(key) {
+    const now = Date.now();
+    const combine = key && key === lastEdit?.key && now - lastEdit.time < 900
+        && historyIndex === projectHistory.length - 1 && projectHistory[historyIndex] !== savedState;
+    lastEdit = { key, time: now };
+    projectHistory.splice(historyIndex + (combine ? 0 : 1));
+    projectHistory.push(snapshot(model));
+    if (projectHistory.length > 60) projectHistory.shift();
+    historyIndex = projectHistory.length - 1;
+    updateHistory();
+    scheduleDraft();
+    checkOverflow();
+}
+
+function updateHistory() {
+    $('undoBtn').disabled = historyIndex < 1;
+    $('redoBtn').disabled = historyIndex + 1 >= projectHistory.length;
+}
+
+function replaceProject(next, addHistory = true) {
+    openGeneration++;
+    model = next;
+    selected = null;
+    pointer = null;
+    lastEdit = null;
+    $('projectTitle').value = model.metadata.title;
+    draw();
+    showPanel('paper');
+    fitPaper();
+    if (addHistory) commit();
+}
+
+function moveHistory(direction) {
+    const index = historyIndex + direction;
+    if (!projectHistory[index]) return;
+    const id = selected?.id;
+    const previousZoom = !fit && projectHistory[index].canvas.width === model.canvas.width &&
+        projectHistory[index].canvas.height === model.canvas.height ? zoom : null;
+    historyIndex = index;
+    replaceProject(snapshot(projectHistory[index]), false);
+    if (previousZoom) {
+        fit = false;
+        setZoom(previousZoom);
     }
-    
-    updateSnapDistance(distance) {
-        this.columnLayoutManager.magneticGrid.snapDistance = distance;
-        document.getElementById('snapDistanceValue').textContent = distance;
-        this.saveState();
+    if (id) select(model.layers.find(layer => layer.id === id));
+    updateHistory();
+    scheduleDraft();
+}
+
+function saveProject() {
+    try {
+        download(new Blob([JSON.stringify(model)], { type: 'application/json' }), 'eposter');
+        savedState = projectHistory[historyIndex];
+        notify('作品ファイルのダウンロードを開始しました。保存先を確認してください。');
+    } catch {
+        notify('作品を保存できません。空き容量とダウンロード設定を確認してください。');
     }
-    
-    updateGridSize(size) {
-        this.columnLayoutManager.magneticGrid.gridSize = size;
-        document.getElementById('gridSizeValue').textContent = size;
-        if (this.columnLayoutManager.magneticGrid.showGuides) {
-            this.showGridGuides();
-        }
-        this.saveState();
-    }
-    
-    updateColumnGapVisibility() {
-        const gapGroup = document.getElementById('columnGapGroup');
-        gapGroup.style.display = this.layoutConfig.columns > 1 ? 'block' : 'none';
-    }
-    
-    updateCanvasColumnClasses() {
-        // Remove existing column classes
-        this.canvas.classList.remove('columns-1', 'columns-2', 'columns-3');
-        
-        // Add current column class
-        this.canvas.classList.add(`columns-${this.layoutConfig.columns}`);
-        
-        // Always show column guides when multiple columns
-        if (this.layoutConfig.columns > 1) {
-            this.canvas.classList.add('show-column-guides');
-        } else {
-            this.canvas.classList.remove('show-column-guides');
-        }
-    }
-    
-    updateCanvasSizeForOrientation() {
-        const sizeSelect = document.getElementById('posterSize');
-        const sizes = {
-            'a4': this.layoutConfig.orientation === 'portrait' 
-                ? { width: 595, height: 842 } 
-                : { width: 842, height: 595 },
-            'a3': this.layoutConfig.orientation === 'portrait' 
-                ? { width: 842, height: 1191 } 
-                : { width: 1191, height: 842 },
-            'letter': this.layoutConfig.orientation === 'portrait' 
-                ? { width: 612, height: 792 } 
-                : { width: 792, height: 612 },
-            'square': { width: 400, height: 400 }
-        };
-        
-        if (sizeSelect.value !== 'custom' && sizeSelect.value !== 'square') {
-            const size = sizes[sizeSelect.value];
-            this.canvas.style.width = size.width + 'px';
-            this.canvas.style.height = size.height + 'px';
-        }
-    }
-    
-    addTextLayer() {
-        const layer = this.createLayer('text', {
-            text: 'テキストを入力',
-            fontSize: 24,
-            fontFamily: 'Noto Sans JP',
-            fontWeight: 'normal',
-            color: '#1e293b',
-            textAlign: 'center',
-            x: 100,
-            y: 100,
-            width: 200,
-            height: 50
-        });
-        
-        this.renderLayer(layer);
-        this.selectLayer(layer);
-        this.saveState();
-    }
-    
-    addPosterElement(elementType) {
-        try {
-            const elementConfig = this.getPosterElementConfig(elementType);
-            if (!elementConfig) {
-                console.error('Unknown element type:', elementType);
-                return;
+}
+
+async function openProject(data, recovery = false) {
+    const generation = openGeneration;
+    const before = projectHistory[historyIndex];
+    try {
+        const next = parsePoster(data);
+        for (const layer of next.layers) {
+            if (layer.type === 'image' && layer.src) {
+                const img = new Image();
+                img.src = layer.src;
+                await img.decode();
             }
-            
-            const layer = this.createLayer(elementConfig.type, elementConfig.properties);
-            
-            this.renderLayer(layer);
-            this.selectLayer(layer);
-            this.saveState();
-        } catch (error) {
-            console.error('Failed to add poster element:', error);
-            alert('要素の追加に失敗しました。もう一度お試しください。');
         }
-    }
-    
-    getPosterElementConfig(elementType) {
-        const configs = {
-            title: {
-                type: 'title',
-                properties: {
-                    text: 'ポスタータイトル',
-                    fontSize: 48, // CLAUDE.MD仕様: 48-72pt
-                    fontFamily: 'Noto Sans JP',
-                    fontWeight: 'bold',
-                    color: '#ffffff',
-                    textAlign: 'center',
-                    x: 50,
-                    y: 50,
-                    width: 500,
-                    height: 80,
-                    backgroundColor: '#3b82f6'
-                }
-            },
-            // CLAUDE.MD仕様に合わせて author → affiliation に変更
-            affiliation: {
-                type: 'affiliation',
-                properties: {
-                    text: '著者名・所属機関',
-                    fontSize: 24, // CLAUDE.MD仕様: 18-24pt
-                    fontFamily: 'Noto Sans JP',
-                    fontWeight: 'bold',
-                    color: '#ffffff',
-                    textAlign: 'center',
-                    x: 50,
-                    y: 150,
-                    width: 500,
-                    height: 60,
-                    backgroundColor: '#3b82f6'
-                }
-            },
-            abstract: {
-                type: 'section',
-                properties: {
-                    heading: '概要',
-                    content: '研究の概要をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 50,
-                    y: 230,
-                    width: 500,
-                    height: 200
-                }
-            },
-            background: {
-                type: 'section',
-                properties: {
-                    heading: '背景',
-                    content: '研究の背景をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 50,
-                    y: 450,
-                    width: 500,
-                    height: 200
-                }
-            },
-            method: {
-                type: 'section',
-                properties: {
-                    heading: '研究の方法',
-                    content: '研究手法をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 50,
-                    y: 670,
-                    width: 500,
-                    height: 200
-                }
-            },
-            results: {
-                type: 'section',
-                properties: {
-                    heading: '結果',
-                    content: '研究結果をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 580,
-                    y: 230,
-                    width: 500,
-                    height: 200
-                }
-            },
-            discussion: {
-                type: 'section',
-                properties: {
-                    heading: '考察',
-                    content: '結果の考察をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 580,
-                    y: 450,
-                    width: 500,
-                    height: 200
-                }
-            },
-            conclusion: {
-                type: 'section',
-                properties: {
-                    heading: 'まとめ',
-                    content: '研究のまとめをここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 580,
-                    y: 670,
-                    width: 500,
-                    height: 200
-                }
-            },
-            references: {
-                type: 'section',
-                properties: {
-                    heading: '引用参考文献',
-                    content: '参考文献をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 50,
-                    y: 890,
-                    width: 500,
-                    height: 150
-                }
-            },
-            acknowledgments: {
-                type: 'section',
-                properties: {
-                    heading: '謝辞',
-                    content: '謝辞をここに記載してください。',
-                    headingColor: '#ffffff',
-                    headingBackgroundColor: '#3b82f6',
-                    contentColor: '#1e293b',
-                    x: 580,
-                    y: 890,
-                    width: 500,
-                    height: 150
-                }
-            }
-        };
-        
-        return configs[elementType] || configs.abstract;
-    }
-    
-    triggerImageUpload() {
-        document.getElementById('imageUpload').click();
-    }
-    
-    triggerProjectImport() {
-        document.getElementById('projectImport').click();
-    }
-    
-    saveProject() {
-        try {
-            const projectData = {
-                version: '1.0.0',
-                metadata: {
-                    created: new Date().toISOString(),
-                    tool: 'easyPoster',
-                    title: 'ポスタープロジェクト'
-                },
-                canvas: {
-                    width: this.canvas.offsetWidth,
-                    height: this.canvas.offsetHeight,
-                    background: this.canvas.style.background || '#ffffff'
-                },
-                layers: this.layers.map(layer => ({
-                    ...layer,
-                    // Remove DOM references and functions
-                    element: undefined
-                })),
-                settings: {
-                    zoom: this.zoom,
-                    layerCounter: this.layerCounter
-                }
-            };
-            
-            const dataStr = JSON.stringify(projectData, null, 2);
-            const dataBlob = new Blob([dataStr], { type: 'application/json' });
-            
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(dataBlob);
-            link.download = `poster-project-${new Date().toISOString().slice(0, 10)}.eposter`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
-            
-            // Show success message
-            this.showNotification('プロジェクトを保存しました', 'success');
-        } catch (error) {
-            console.error('Failed to save project:', error);
-            this.showNotification('プロジェクトの保存に失敗しました', 'error');
-        }
-    }
-    
-    handleImageUpload(e) {
-        const file = e.target.files[0];
-        if (!file || !file.type.startsWith('image/')) return;
-        
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            const layer = this.createLayer('image', {
-                src: event.target.result,
-                x: 50,
-                y: 50,
-                width: 200,
-                height: 200
-            });
-            
-            this.renderLayer(layer);
-            this.selectLayer(layer);
-            this.saveState();
-        };
-        reader.readAsDataURL(file);
-    }
-    
-    handleProjectImport(e) {
-        const file = e.target.files[0];
-        if (!file) return;
-        
-        if (!file.name.endsWith('.eposter')) {
-            this.showNotification('無効なファイル形式です。.eposterファイルを選択してください', 'error');
+        if (generation !== openGeneration || before !== projectHistory[historyIndex]) {
+            notify('編集中のため読み込みを中止しました。もう一度開いてください。');
             return;
         }
-        
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            try {
-                const projectData = JSON.parse(event.target.result);
-                this.loadProject(projectData);
-            } catch (error) {
-                console.error('Failed to parse project file:', error);
-                this.showNotification('プロジェクトファイルの読み込みに失敗しました', 'error');
-            }
+        if (!recovery && before !== savedState && !confirm('編集内容を置き換えますか？「戻す」で復元できます。')) return;
+        $('draft').hidden = true;
+        replaceProject(next);
+        if (!recovery) savedState = projectHistory[historyIndex];
+        notify('作品を開きました');
+    } catch {
+        notify('作品の読み込みに失敗しました。ファイルや画像を確認してください。');
+    }
+}
+
+function startTemplate(template) {
+    if (projectHistory[historyIndex] !== savedState && !confirm('新しい作品に切り替えますか？「戻す」で復元できます。')) return;
+    $('newDialog').close();
+    replaceProject(createPoster(template));
+}
+
+function updateSize() {
+    const size = $('posterSize').value;
+    const custom = size === 'custom';
+    $('customSizeControls').hidden = !custom;
+    if (custom && (!$('customWidth').checkValidity() || !$('customHeight').checkValidity())) {
+        $('sizeError').hidden = false;
+        return;
+    }
+    const layout = model.settings.layout;
+    let [w, h] = custom ? [$('customWidth').valueAsNumber, $('customHeight').valueAsNumber] : papers[size];
+    if (custom) layout.orientation = w > h ? 'landscape' : 'portrait';
+    else if (layout.orientation === 'landscape') [w, h] = [h, w];
+    model.settings.size = size;
+    resizePaper(model, w, h);
+    draw();
+    fitPaper();
+    commit(custom ? 'custom' : null);
+}
+
+function syncPaper() {
+    const { size, layout, grid, template } = model.settings;
+    const { background, width, height } = model.canvas;
+    $('posterSize').value = size;
+    $('customSizeControls').hidden = size !== 'custom';
+    if (size === 'custom') {
+        $('customWidth').value = width;
+        $('customHeight').value = height;
+    }
+    $('sizeError').hidden = true;
+    $('bgColor').value = background;
+    $('orientationPortrait').checked = layout.orientation === 'portrait';
+    $('orientationLandscape').checked = layout.orientation === 'landscape';
+    $('columns' + layout.columns).checked = true;
+    $('gridGuidesEnabled').checked = grid.showGuides;
+    $('magneticEnabled').checked = grid.enabled;
+    $('columnGap').value = $('gapValue').textContent = layout.columnGap;
+    for (const name of ['gridSize', 'snapDistance']) $(name).value = $(name + 'Value').textContent = grid[name];
+    all('#templateChoices button').forEach(btn => btn.classList.toggle('active', btn.dataset.template === template));
+    const mm = paperMillimeters(model);
+    $('paperInfo').textContent = sizes[size] ? size.toUpperCase() + '　' + mm.join(' × ') + ' mm' : width + ' × ' + height + ' px';
+    $('printSize').textContent = '@page { size: ' + mm[0] + 'mm ' + mm[1] + 'mm; margin: 0; }';
+    paper.style.setProperty('--print-scale', mm[0] * 96 / 25.4 / width);
+    paper.style.width = width + 'px';
+    paper.style.height = height + 'px';
+    paper.style.backgroundColor = background;
+    paper.style.setProperty('--grid', grid.gridSize + 'px');
+    paper.classList.toggle('grid', grid.showGuides);
+    paper.classList.toggle('divided', template === 'n2' && layout.columns === 2);
+}
+
+function panMode(on) {
+    viewport.classList.toggle('panning', on);
+    $('panBtn').setAttribute('aria-pressed', String(on));
+    $('panBtn').textContent = on ? '移動を終了' : '紙面を移動';
+}
+
+function setZoom(value) {
+    zoom = bound(value, .04, 4);
+    const area = paper.parentElement;
+    area.style.width = model.canvas.width * zoom + 'px';
+    area.style.height = model.canvas.height * zoom + 'px';
+    paper.style.transform = 'scale(' + zoom + ')';
+    paper.style.setProperty('--handle', (mobile.matches ? 22 : 11) / zoom + 'px');
+    paper.style.setProperty('--line-width', 2 / zoom + 'px');
+    $('zoomValue').textContent = Math.round(zoom * 100) + '%';
+    $('panBtn').hidden = preview || (model.canvas.height * zoom <= viewport.clientHeight - 24 &&
+        model.canvas.width * zoom <= viewport.clientWidth - 24);
+    if ($('panBtn').hidden) panMode(false);
+}
+
+function fitPaper() {
+    fit = true;
+    setZoom(Math.min((viewport.clientWidth - 28) / model.canvas.width, (viewport.clientHeight - 28) / model.canvas.height, 1));
+}
+
+function zoomBy(factor) {
+    fit = false;
+    const center = selected || { x: 0, y: 0, ...model.canvas };
+    setZoom(zoom * factor);
+    viewport.scrollLeft = zoom * (center.x + center.width / 2) - viewport.clientWidth / 2;
+    viewport.scrollTop = zoom * (center.y + center.height / 2) - viewport.clientHeight / 2;
+}
+
+function showPanel(view) {
+    currentView = view;
+    $('paperPanel').hidden = view !== 'paper';
+    $('propertiesPanel').hidden = view !== 'edit';
+    $('mobileLayers').hidden = view !== 'layers';
+    all('[data-view]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.view === view)));
+    document.querySelector('.inspector').scrollTop = 0;
+}
+
+function nameOf(layer) {
+    if (layer.type === 'section') return layer.heading || '項目';
+    if (layer.type === 'text') return layer.text.trim() || '文字';
+    return layer.name || labels[layer.type];
+}
+
+function layerElement(layer) {
+    return paper.querySelector('[data-layer-id="' + layer.id + '"]');
+}
+
+function renderTable(element, layer) {
+    const table = document.createElement('table');
+    table.style.fontSize = layer.fontSize + 'px';
+    tableRows(layer.tableData).forEach((values, i) => {
+        const row = table.insertRow();
+        for (const value of values) {
+            const cell = document.createElement(i ? 'td' : 'th');
+            cell.textContent = value;
+            if (!i) cell.style.background = layer.headingBackgroundColor;
+            row.append(cell);
+        }
+    });
+    element.replaceChildren(table);
+}
+
+function applyGeometry(element, layer) {
+    for (const prop of ['width', 'height']) element.style[prop] = layer[prop] + 'px';
+    element.style.left = layer.x + 'px';
+    element.style.top = layer.y + 'px';
+    element.hidden = !layer.visible;
+}
+
+function fitImage(image, layer) {
+    if (!image.naturalWidth) return;
+    const scale = Math.min(layer.width / image.naturalWidth, layer.height / image.naturalHeight);
+    const w = image.naturalWidth * scale;
+    const h = image.naturalHeight * scale;
+    image.style.width = w + 'px';
+    image.style.height = h + 'px';
+    image.style.left = (layer.width - w) / 2 + 'px';
+    image.style.top = (layer.height - h) / 2 + 'px';
+}
+
+function renderLayer(layer) {
+    const el = document.createElement('div');
+    el.className = 'poster-element ' + layer.type;
+    el.dataset.layerId = layer.id;
+    el.style.fontFamily = layer.fontFamily + ', Hiragino Sans, Meiryo, sans-serif';
+    applyGeometry(el, layer);
+    const text = (key, className) => {
+        const child = document.createElement('div');
+        child.className = className;
+        child.dataset.field = key;
+        child.textContent = layer[key];
+        child.tabIndex = -1;
+        child.addEventListener('input', () => {
+            layer[key] = child.innerText;
+            const field = $('propertiesContent').querySelector('[data-key="' + key + '"]');
+            if (field) field.value = layer[key];
+            updateList();
+            commit(layer.id + key);
+        });
+        child.addEventListener('blur', () => {
+            child.contentEditable = 'false';
+            child.scrollTop = 0;
+        });
+        el.append(child);
+        return child;
+    };
+    if (layer.type === 'image') {
+        if (layer.src) {
+            const image = document.createElement('img');
+            // html2canvas does not reproduce object-fit. Use the same contained
+            // image rectangle for both the live poster and exported bitmap.
+            image.onload = () => fitImage(image, layer);
+            image.src = layer.src;
+            image.alt = layer.name;
+            image.draggable = false;
+            el.append(image);
+        } else {
+            el.classList.add('empty-badge');
+            el.textContent = '＋校章';
+        }
+    } else if (layer.type === 'table') {
+        renderTable(el, layer);
+    } else if (layer.type === 'section') {
+        el.classList.add('section-element');
+        el.classList.toggle('flat', !!layer.flat);
+        el.classList.toggle('summary', !!layer.summary);
+        const heading = text('heading', 'section-heading');
+        const content = text('content', 'section-content');
+        el.style.setProperty('--heading', layer.headingHeight + 'px');
+        heading.style.width = Math.min(layer.tabWidth, layer.width) + 'px';
+        heading.style.backgroundColor = layer.headingBackgroundColor;
+        heading.style.color = layer.headingColor;
+        heading.style.fontSize = layer.headingSize + 'px';
+        if (layer.centered || layer.summary) heading.style.justifyContent = 'center';
+        content.style.color = layer.contentColor;
+        content.style.fontSize = layer.fontSize + 'px';
+        if (layer.summary) content.style.paddingLeft = layer.tabWidth + 16 + 'px';
+    } else {
+        const content = text('text', 'text-content');
+        el.classList.toggle('banner', !!layer.banner);
+        el.style.backgroundColor = layer.backgroundColor || '';
+        content.style.fontSize = layer.fontSize + 'px';
+        content.style.fontWeight = layer.fontWeight;
+        content.style.color = layer.color;
+        content.style.textAlign = layer.textAlign;
+    }
+    const existing = layerElement(layer);
+    if (existing) existing.replaceWith(el);
+    else paper.append(el);
+    if (layer === selected) markSelected(el, layer);
+    return el;
+}
+
+function draw() {
+    syncPaper();
+    paper.replaceChildren();
+    model.layers.forEach(renderLayer);
+    updateList();
+    renderProperties();
+    checkOverflow();
+}
+
+function checkOverflow() {
+    const clipped = all('#posterCanvas [data-field], #posterCanvas table').map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
+        el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+    const warning = $('overflowWarning');
+    warning.hidden = !clipped.length;
+    if (clipped.length) {
+        warning.textContent = clipped.length + 'か所で文字が枠外です';
+        warning.onclick = () => select(model.layers.find(l => l.id === clipped[0].closest('.poster-element').dataset.layerId));
+    }
+}
+
+function markSelected(element, layer) {
+    element.classList.add('selected');
+    if (layer.locked) return;
+    for (const pos of ['nw', 'ne', 'sw', 'se']) {
+        const handle = document.createElement('span');
+        handle.className = 'resize-handle ' + pos;
+        handle.dataset.resize = pos;
+        element.append(handle);
+    }
+}
+
+function select(layer) {
+    if (preview) return;
+    paper.querySelector('.selected')?.classList.remove('selected');
+    paper.querySelectorAll('.resize-handle').forEach(handle => handle.remove());
+    selected = layer || null;
+    if (selected) markSelected(layerElement(selected), selected);
+    updateList();
+    renderProperties();
+    showPanel(selected ? 'edit' : 'paper');
+}
+
+function updateList() {
+    const host = $('layersList');
+    host.replaceChildren();
+    for (const layer of model.layers) {
+        const row = document.createElement('div');
+        row.className = 'layer-item';
+        row.classList.toggle('active', selected === layer);
+        row.classList.toggle('muted', !layer.visible);
+        const action = (name, label, handler) => {
+            const button = document.createElement('button');
+            button.className = name;
+            button.textContent = label;
+            button.title = label + ' ' + nameOf(layer);
+            button.addEventListener('click', handler);
+            row.append(button);
         };
-        reader.readAsText(file);
-        
-        // Clear the input
+        action('layer-name', nameOf(layer), () => select(layer));
+        action('visibility-btn', layer.visible ? '隠す' : '表示', () => {
+            layer.visible = !layer.visible;
+            renderLayer(layer);
+            updateList();
+            commit();
+        });
+        action('delete-btn', '削除', () => deleteLayer(layer));
+        host.append(row);
+    }
+    if (!model.layers.length) host.textContent = '文字や図表を追加してください。';
+}
+
+function deleteLayer(layer) {
+    if (layer.locked) return notify('固定を解除すると削除できます。');
+    model.layers.splice(model.layers.indexOf(layer), 1);
+    layerElement(layer).remove();
+    if (selected === layer) select(null);
+    else updateList();
+    commit();
+    notify('削除しました。「戻す」で復元できます。');
+}
+
+function renderProperties() {
+    const layer = selected;
+    const host = $('propertiesContent');
+    host.replaceChildren();
+    if (!layer) {
+        host.textContent = '紙面または一覧から要素を選択してください。';
+        return;
+    }
+    const heading = document.createElement('h2');
+    heading.textContent = labels[layer.type] + 'の編集';
+    host.append(heading);
+    const group = () => {
+        const div = document.createElement('div');
+        div.className = 'pair';
+        host.append(div);
+        return div;
+    };
+    const action = (caption, handler, parent = host) => {
+        const btn = document.createElement('button');
+        btn.textContent = caption;
+        btn.onclick = handler;
+        parent.append(btn);
+    };
+    function field(key, name, kind, id = key, parent = host, options = {}) {
+        const label = document.createElement('label');
+        label.textContent = name;
+        const input = document.createElement(['select', 'textarea'].includes(kind) ? kind : 'input');
+        if (kind === 'select') {
+            for (const [key, title] of Object.entries(options)) input.add(new Option(title, key));
+        } else if (kind !== 'textarea') input.type = kind;
+        if (kind === 'number') {
+            const pos = ['x', 'y'].includes(key);
+            input.min = pos ? 0 : key.endsWith('ize') ? 6 : 10;
+            input.max = key.endsWith('ize') ? 300 : 2000;
+        }
+        if (kind === 'color') label.className = 'swatch';
+        input.id = id;
+        input.dataset.key = key;
+        input.value = layer[key] ?? '';
+        input.oninput = () => {
+            if (kind === 'number' && (!input.value || !input.checkValidity())) return;
+            layer[key] = kind === 'number' ? input.valueAsNumber : input.value;
+            if (key === 'width' && layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
+            constrain(layer, model.canvas);
+            renderLayer(layer);
+            updateList();
+            commit(layer.id + key);
+        };
+        if (kind === 'number') input.onchange = () => { if (selected === layer) syncGeometry(); };
+        label.append(input);
+        parent.append(label);
+    }
+    if (layer.type === 'image') {
+        action(layer.src ? '画像を差し替える' : '校章の画像を選ぶ', () => imagePicker(layer));
+    } else if (layer.type === 'table') {
+        field('tableData', '表のデータ（タブまたはカンマ区切り）', 'textarea');
+        field('fontSize', '文字サイズ', 'number');
+        field('headingBackgroundColor', '見出しの色', 'color');
+    } else if (layer.type === 'section') {
+        field('heading', '見出し', 'text', 'sectionHeading');
+        field('content', '本文', 'textarea', 'sectionContent');
+        const fonts = group();
+        field('headingSize', '見出しサイズ', 'number', 'headingSize', fonts);
+        field('fontSize', '本文サイズ', 'number', 'fontSize', fonts);
+        field('headingBackgroundColor', '見出しの背景', 'color');
+        field('headingColor', '見出しの文字', 'color');
+        field('contentColor', '本文の文字', 'color');
+    } else {
+        field('text', '内容', 'textarea', 'textContent');
+        field('fontFamily', '書体', 'select', 'fontFamily', host, {
+            'Noto Sans JP': 'Noto Sans JP', 'BIZ UDPGothic': 'BIZ UDPゴシック', Inter: 'Inter', serif: '明朝', monospace: '等幅'
+        });
+        const fonts = group();
+        field('fontSize', '文字サイズ', 'number', 'fontSize', fonts);
+        field('fontWeight', '太さ', 'select', 'fontWeight', fonts, { normal: '標準', bold: '太字' });
+        field('textAlign', '揃え方', 'select', 'textAlign', host, { left: '左揃え', center: '中央揃え', right: '右揃え' });
+        field('color', '文字色', 'color', 'textColor');
+        if (layer.backgroundColor) field('backgroundColor', '背景色', 'color');
+    }
+    const pos = group();
+    field('x', '左から', 'number', 'posX', pos);
+    field('y', '上から', 'number', 'posY', pos);
+    const size = group();
+    field('width', '幅', 'number', 'width', size);
+    field('height', '高さ', 'number', 'height', size);
+    const order = group();
+    function reorder(front) {
+        model.layers.splice(model.layers.indexOf(layer), 1);
+        if (front) model.layers.push(layer);
+        else model.layers.unshift(layer);
+        draw();
+        commit();
+    }
+    action('最前面へ', () => reorder(true), order);
+    action('最背面へ', () => reorder(false), order);
+    const tools = group();
+    action('複製', () => insert({ ...layer, x: layer.x + 20, y: layer.y + 20 }), tools);
+    action(layer.locked ? '固定解除' : '位置を固定', () => {
+        layer.locked = !layer.locked;
+        select(layer);
+        commit();
+    }, tools);
+    action('選択を解除', () => select(null));
+    action('削除', () => deleteLayer(layer));
+}
+
+function syncGeometry() {
+    if (!selected) return;
+    for (const input of all('#propertiesContent input[type=number]')) input.value = selected[input.dataset.key];
+}
+
+function insert(definition) {
+    const layer = addLayer(model, definition);
+    renderLayer(layer);
+    select(layer);
+    commit();
+    layerElement(layer).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// Prefer the active section, then the results area. Skip text and previously
+// placed illustrations so the next insert does not cover them by default.
+function insertionBox(kind) {
+    const { width, height } = model.canvas;
+    const desired = { text: 68, table: 154, image: 285, section: 220 }[kind];
+    const visible = model.layers.filter(item => item.visible);
+    const priority = item => item === selected ? 0 : /結果|検証|改善案|方法/.test(item.heading) ? 1 : 2;
+    const panels = visible.filter(item => item.type === 'section' && !item.summary)
+        .sort((a, b) => priority(a) - priority(b) || b.height - a.height);
+    const occupied = visible.filter(item => item.type !== 'section').sort((a, b) => a.y - b.y);
+    if (!panels.length) panels.push({ x: 0, y: 0, width, height, headingHeight: 0 });
+    for (const panel of panels) {
+        const inset = Math.round(panel.width * .04);
+        const x = panel.x + inset;
+        const w = panel.width - 2 * inset;
+        let y = panel.y + panel.headingHeight + inset;
+        const bottom = panel.y + panel.height - inset;
+        if (panel.content) {
+            const range = document.createRange();
+            range.selectNodeContents(layerElement(panel).querySelector('.section-content'));
+            y = Math.max(y, (range.getBoundingClientRect().bottom - paper.getBoundingClientRect().top) / zoom + 12);
+        }
+        for (const item of occupied) {
+            if (item.x >= x + w || item.x + item.width <= x || item.y + item.height <= y) continue;
+            if (item.y >= y + desired + 10) break;
+            y = item.y + item.height + 12;
+        }
+        if (bottom - y >= desired) return { x, y, width: w, height: desired };
+    }
+    notify('空きが少ないため、重なりを確認して配置を調整してください。');
+    return { x: Math.round(width * .16), y: Math.round(height * .16), width: Math.round(width * .58), height: desired };
+}
+
+function imagePicker(layer = null) {
+    replaceImage = layer;
+    $('imageUpload').click();
+}
+
+async function uploadImage(file) {
+    if (!file) return;
+    const generation = openGeneration;
+    const target = replaceImage;
+    replaceImage = null;
+    try {
+        if (!file.type.startsWith('image/')) throw Error();
+        const src = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        if (generation !== openGeneration) return;
+        if (target) {
+            if (!model.layers.includes(target)) return;
+            target.src = src;
+            renderLayer(target);
+            select(target);
+            commit();
+        } else {
+            const box = insertionBox('image');
+            const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+            insert({ type: 'image', name: '画像', src, ...box,
+                width: img.naturalWidth * scale, height: img.naturalHeight * scale });
+        }
+    } catch {
+        notify('画像を読み込めません。PNGやJPEGのファイルを選んでください。');
+    }
+}
+
+function editDirectly(child) {
+    if (!child) return;
+    child.contentEditable = 'plaintext-only';
+    child.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(child);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+}
+
+function pointerStart(event) {
+    if (preview || viewport.classList.contains('panning') || !event.isPrimary || event.button !== 0 || event.target.isContentEditable) return;
+    const element = event.target.closest('.poster-element');
+    if (!element) return select(null);
+    const layer = model.layers.find(l => l.id === element.dataset.layerId);
+    const resize = event.target.dataset.resize;
+    const field = event.target.closest('[data-field]');
+    const wasSelected = layer === selected;
+    if (!wasSelected) select(layer);
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, layer, element,
+        start: { ...layer }, resize, field, wasSelected, moved: false };
+    paper.setPointerCapture(event.pointerId);
+}
+
+function pointerMove(event) {
+    if (!pointer || pointer.id !== event.pointerId || pointer.layer.locked) return;
+    const { start, layer, resize, element } = pointer;
+    const dx = (event.clientX - pointer.x) / zoom;
+    const dy = (event.clientY - pointer.y) / zoom;
+    if (!pointer.moved && Math.hypot(dx, dy) * zoom < 4) return;
+    pointer.moved = true;
+    if (resize) {
+        const left = resize.includes('w'), top = resize.includes('n');
+        layer.width = bound(start.width + (left ? -dx : dx), 10, left ? start.x + start.width : model.canvas.width - start.x);
+        layer.height = bound(start.height + (top ? -dy : dy), 10, top ? start.y + start.height : model.canvas.height - start.y);
+        if (left) layer.x = start.x + start.width - layer.width;
+        if (top) layer.y = start.y + start.height - layer.height;
+        if (layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
+    } else {
+        const { grid } = model.settings;
+        const snap = value => {
+            const nearest = Math.round(value / grid.gridSize) * grid.gridSize;
+            return grid.enabled && !event.shiftKey && Math.abs(value - nearest) <= grid.snapDistance ? nearest : value;
+        };
+        layer.x = snap(start.x + dx);
+        layer.y = snap(start.y + dy);
+    }
+    constrain(layer, model.canvas);
+    applyGeometry(element, layer);
+    const image = element.querySelector('img');
+    if (image) fitImage(image, layer);
+    syncGeometry();
+}
+
+function pointerFinish(event) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const { layer, moved, field, wasSelected, resize, start } = pointer;
+    pointer = null;
+    if (event.type === 'pointercancel') {
+        Object.assign(layer, start);
+        renderLayer(layer);
+        syncGeometry();
+    } else if (moved) {
+        renderLayer(layer);
+        commit();
+    } else if (layer.badge && !layer.src) {
+        imagePicker(layer);
+    } else if (wasSelected && field && !resize) {
+        editDirectly(field);
+    }
+}
+
+function shortcuts(event) {
+    if (event.isComposing || document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+        if (preview) togglePreview();
+        else if (viewport.classList.contains('panning')) panMode(false);
+        else if (event.target.isContentEditable) event.target.blur();
+        else if (document.body.classList.contains('focus')) toggleFocus();
+        else select(null);
+        return;
+    }
+    const modifier = event.metaKey || event.ctrlKey;
+    if (modifier && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        saveProject();
+        return;
+    }
+    if (preview || event.target.isContentEditable || event.target.matches('select,input,textarea')) return;
+    const key = event.key.toLowerCase();
+    if (modifier && (key === 'z' || key === 'y')) {
+        event.preventDefault();
+        moveHistory(key === 'y' || event.shiftKey ? 1 : -1);
+    }
+    if (!selected) return;
+    if (key === 'delete' || key === 'backspace') {
+        event.preventDefault();
+        deleteLayer(selected);
+        return;
+    }
+    const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+    if (!dir || selected.locked) return;
+    event.preventDefault();
+    selected.x += dir[0] * (event.shiftKey ? 10 : 1);
+    selected.y += dir[1] * (event.shiftKey ? 10 : 1);
+    constrain(selected, model.canvas);
+    renderLayer(selected);
+    syncGeometry();
+    commit(selected.id + 'move');
+}
+
+function toggleFocus() {
+    const focused = document.body.classList.toggle('focus');
+    $('focusBtn').textContent = focused ? 'パネル表示' : '広く使う';
+    fitPaper();
+}
+
+function togglePreview() {
+    if (!preview) select(null);
+    preview = !preview;
+    document.body.classList.toggle('preview', preview);
+    paper.inert = preview;
+    $('previewBtn').textContent = preview ? '編集に戻る' : 'プレビュー';
+    $('previewBtn').setAttribute('aria-pressed', preview);
+    fitPaper();
+}
+
+function exportSettings() {
+    const { width, height } = model.canvas;
+    const scale = { low: 1, medium: 2, high: 4 }[$('exportQuality').value];
+    const maxScale = Math.floor(Math.sqrt(33554432 / (width * height)));
+    const factor = Math.min(scale, maxScale);
+    const mm = paperMillimeters(model);
+    $('exportSize').textContent = width * factor + ' × ' + height * factor + ' px　' +
+        Math.round(width * factor * 25.4 / mm[0]) + ' dpi 相当' + (scale > factor ? '（用紙に合わせて調整）' : '');
+    return factor;
+}
+
+function showExport() {
+    checkOverflow();
+    const warnings = [];
+    if (!model.layers.some(l => l.visible && !(l.badge && !l.src))) warnings.push('空白の用紙を出力します。');
+    if (!$('overflowWarning').hidden) warnings.push('枠外の文字は出力されません。文字サイズや枠の高さを確認してください。');
+    if (!$('sizeError').hidden) warnings.push('用紙サイズは変更前の寸法です。');
+    $('exportWarning').textContent = warnings.join(' ');
+    exportSettings();
+    $('exportModal').showModal();
+}
+
+async function exportPoster() {
+    const button = $('confirmExport');
+    const format = $('exportFormat').value;
+    button.disabled = true;
+    button.textContent = '出力中…';
+    try {
+        if (!window.html2canvas || (format === 'pdf' && !window.jspdf)) {
+            throw Error('出力機能を読み込めません。通信環境を確認するか「印刷」を使ってください。');
+        }
+        await document.fonts.ready;
+        await Promise.all([...paper.querySelectorAll('img')].map(img => img.decode()));
+        const { width, height } = model.canvas;
+        const canvas = await html2canvas(paper, {
+            scale: exportSettings(), width, height, logging: false, backgroundColor: null,
+            onclone(doc) {
+                const copy = doc.getElementById('posterCanvas');
+                doc.body.replaceChildren(copy);
+                copy.style.transform = 'none';
+                copy.classList.remove('grid');
+                copy.querySelectorAll('.resize-handle, .empty-badge').forEach(node => node.remove());
+                copy.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
+            }
+        });
+        if (format === 'pdf') {
+            const mm = paperMillimeters(model);
+            const pdf = new window.jspdf.jsPDF({
+                orientation: width > height ? 'landscape' : 'portrait', unit: 'mm', format: mm
+            });
+            pdf.addImage(canvas, 'PNG', 0, 0, ...mm, undefined, 'FAST');
+            download(pdf.output('blob'), 'pdf');
+        } else {
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, format === 'jpg' ? 'image/jpeg' : 'image/png', .95));
+            if (!blob) throw Error('画像を保存できません。解像度を下げてください。');
+            download(blob, format);
+        }
+        $('exportModal').close();
+    } catch (error) {
+        $('exportWarning').textContent = '出力できませんでした。' + error.message;
+    } finally {
+        button.disabled = false;
+        button.textContent = 'ダウンロード';
+    }
+}
+
+function updateMobile() {
+    const host = mobile.matches ? $('mobileLayers') : document.querySelector('.layer-panel');
+    host.append($('layersList'));
+    if (!mobile.matches && currentView === 'layers') showPanel('paper');
+    $('actionHint').textContent = mobile.matches ? '文字を2回タップで編集' : '文字をダブルクリックで編集';
+}
+
+function bindControls() {
+    $('studyChoices').innerHTML = $('templateChoices').innerHTML;
+    for (const button of all('#newChoices [data-template]')) {
+        const sample = createPoster(button.dataset.template);
+        const frame = document.createElement('span');
+        frame.className = 'miniature';
+        frame.setAttribute('aria-hidden', 'true');
+        frame.style.aspectRatio = sample.canvas.width + '/' + sample.canvas.height;
+        frame.style.backgroundColor = sample.canvas.background;
+        for (const layer of sample.layers) {
+            if (!['title', 'section'].includes(layer.type)) continue;
+            const box = document.createElement('span');
+            const percent = (n, full) => n * 100 / full + '%';
+            box.style.left = percent(layer.x, sample.canvas.width);
+            box.style.top = percent(layer.y, sample.canvas.height);
+            box.style.width = percent(layer.width, sample.canvas.width);
+            box.style.height = percent(layer.height, sample.canvas.height);
+            box.style.backgroundColor = layer.backgroundColor || (layer.flat ? '#f1f1f1' : '#fff');
+            box.style.borderColor = layer.headingBackgroundColor || layer.backgroundColor;
+            frame.append(box);
+        }
+        button.prepend(frame);
+    }
+    $('browseTemplates').onclick = () => $('newDialog').showModal();
+    all('[data-template]').forEach(button => {
+        button.onclick = () => startTemplate(button.dataset.template);
+    });
+    all('[data-view]').forEach(button => button.onclick = () => showPanel(button.dataset.view));
+    $('newBtn').onclick = () => $('newDialog').showModal();
+    $('saveProjectBtn').onclick = saveProject;
+    $('importBtn').onclick = () => $('projectImport').click();
+    $('projectImport').onchange = async e => {
+        const file = e.target.files[0];
         e.target.value = '';
-    }
-    
-    loadProject(projectData) {
+        if (!file) return;
         try {
-            // Validate project data
-            if (!projectData.version || !projectData.layers) {
-                throw new Error('Invalid project file format');
-            }
-            
-            // Clear current project
-            this.clearCanvas();
-            
-            // Restore canvas settings
-            if (projectData.canvas) {
-                if (projectData.canvas.background) {
-                    this.canvas.style.background = projectData.canvas.background;
-                }
-                if (projectData.canvas.width && projectData.canvas.height) {
-                    this.canvas.style.width = projectData.canvas.width + 'px';
-                    this.canvas.style.height = projectData.canvas.height + 'px';
-                }
-            }
-            
-            // Restore settings
-            if (projectData.settings) {
-                this.zoom = projectData.settings.zoom || 1;
-                this.layerCounter = projectData.settings.layerCounter || 0;
-                this.canvas.style.transform = `scale(${this.zoom})`;
-            }
-            
-            // Restore layers
-            this.layers = [];
-            projectData.layers.forEach(layerData => {
-                const layer = { ...layerData };
-                this.layers.push(layer);
-                this.renderLayer(layer);
-            });
-            
-            this.updateLayersList();
-            this.updatePropertiesPanel();
-            this.saveState();
-            
-            this.showNotification('プロジェクトを読み込みました', 'success');
-        } catch (error) {
-            console.error('Failed to load project:', error);
-            this.showNotification('プロジェクトの読み込みに失敗しました', 'error');
+            await openProject(JSON.parse(await file.text()));
+        } catch {
+            notify('作品の読み込みに失敗しました。ファイルを確認してください。');
         }
-    }
-    
-    createLayer(type, properties) {
-        const nameMap = {
-            'text': 'テキスト',
-            'image': '画像',
-            'title': 'タイトル',
-            'affiliation': '著者・所属',
-            'section': 'セクション'
-        };
-        
-        const layer = {
-            id: `layer_${++this.layerCounter}`,
-            type,
-            name: properties.heading || properties.text || nameMap[type] || type,
-            visible: true,
-            ...properties
-        };
-        
-        this.layers.push(layer);
-        this.updateLayersList();
-        return layer;
-    }
-    
-    renderLayer(layer) {
-        const element = document.createElement('div');
-        element.className = `poster-element ${layer.type}`;
-        element.dataset.layerId = layer.id;
-        element.style.left = layer.x + 'px';
-        element.style.top = layer.y + 'px';
-        element.style.width = layer.width + 'px';
-        element.style.height = layer.height + 'px';
-        
-        if (layer.type === 'text') {
-            element.textContent = layer.text;
-            element.style.fontSize = layer.fontSize + 'px';
-            element.style.fontFamily = layer.fontFamily;
-            element.style.fontWeight = layer.fontWeight;
-            element.style.color = layer.color;
-            element.style.textAlign = layer.textAlign;
-            element.contentEditable = true;
-            
-            element.addEventListener('input', (e) => {
-                layer.text = e.target.textContent;
-                this.saveState();
+    };
+    $('projectTitle').oninput = e => {
+        model.metadata.title = e.target.value;
+        commit('title');
+    };
+    $('addTextBtn').onclick = () => insert({
+        type: 'text', text: 'テキストを入力', fontSize: 24, fontWeight: 'normal',
+        textAlign: 'left', color: ink, ...insertionBox('text')
+    });
+    $('addSectionBtn').onclick = () => $('sectionDialog').showModal();
+    all('[data-element]').forEach(button => button.onclick = () => {
+        $('sectionDialog').close();
+        const type = button.dataset.element;
+        if (type === 'title' || type === 'affiliation') {
+            const title = type === 'title';
+            const box = insertionBox('text');
+            insert({
+                ...box, type, name: button.textContent, height: title ? 100 : 60,
+                text: title ? '研究タイトル' : '発表者名・所属',
+                textAlign: 'center', fontSize: title ? 36 : 24, fontWeight: 'bold',
+                color: title ? '#ffffff' : ink, backgroundColor: title ? navy : '#ffffff'
             });
-            
-            element.addEventListener('blur', () => {
-                this.updatePropertiesPanel();
-            });
-        } else if (layer.type === 'image') {
-            const img = document.createElement('img');
-            img.src = layer.src;
-            img.style.width = '100%';
-            img.style.height = '100%';
-            img.style.objectFit = 'cover';
-            element.appendChild(img);
-        } else if (layer.type === 'title' || layer.type === 'affiliation') {
-            element.classList.add('academic-element', `${layer.type}-element`);
-            element.textContent = layer.text;
-            element.style.fontSize = layer.fontSize + 'px';
-            element.style.fontFamily = layer.fontFamily;
-            element.style.fontWeight = layer.fontWeight;
-            element.style.color = layer.color;
-            element.style.textAlign = layer.textAlign;
-            element.style.backgroundColor = layer.backgroundColor;
-            element.contentEditable = true;
-            
-            element.addEventListener('input', (e) => {
-                layer.text = e.target.textContent;
-                this.saveState();
-            });
-        } else if (layer.type === 'section') {
-            element.classList.add('academic-element', 'section-element');
-            
-            const heading = document.createElement('div');
-            heading.className = 'section-heading';
-            heading.textContent = layer.heading;
-            heading.contentEditable = true;
-            
-            const content = document.createElement('div');
-            content.className = 'section-content';
-            content.textContent = layer.content;
-            content.contentEditable = true;
-            
-            // Apply initial styles
-            if (layer.headingColor) heading.style.color = layer.headingColor;
-            if (layer.headingBackgroundColor) heading.style.backgroundColor = layer.headingBackgroundColor;
-            if (layer.contentColor) content.style.color = layer.contentColor;
-            
-            heading.addEventListener('input', (e) => {
-                layer.heading = e.target.textContent;
-                layer.name = e.target.textContent || 'セクション';
-                this.updateLayersList();
-                this.saveState();
-            });
-            
-            content.addEventListener('input', (e) => {
-                layer.content = e.target.textContent;
-                this.saveState();
-            });
-            
-            element.appendChild(heading);
-            element.appendChild(content);
-        }
-        
-        this.canvas.appendChild(element);
-    }
-    
-    updateLayersList() {
-        this.layersList.innerHTML = '';
-        
-        this.layers.forEach(layer => {
-            const layerItem = document.createElement('div');
-            layerItem.className = 'layer-item';
-            layerItem.dataset.layerId = layer.id;
-            
-            if (this.selectedLayer === layer) {
-                layerItem.classList.add('active');
-            }
-            
-            layerItem.innerHTML = `
-                <div class="layer-info">
-                    <div class="layer-type-icon ${layer.type}">
-                        <i class="fas fa-${layer.type === 'text' ? 'font' : 'image'}"></i>
-                    </div>
-                    <span class="layer-name">${layer.name}</span>
-                </div>
-                <div class="layer-actions">
-                    <button class="layer-btn visibility-btn" title="${layer.visible ? '非表示' : '表示'}">
-                        <i class="fas fa-${layer.visible ? 'eye' : 'eye-slash'}"></i>
-                    </button>
-                    <button class="layer-btn delete-btn" title="削除">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                </div>
-            `;
-            
-            layerItem.addEventListener('click', (e) => {
-                if (!e.target.closest('.layer-btn')) {
-                    this.selectLayer(layer);
-                }
-            });
-            
-            layerItem.querySelector('.visibility-btn').addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.toggleLayerVisibility(layer);
-            });
-            
-            layerItem.querySelector('.delete-btn').addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.deleteLayer(layer);
-            });
-            
-            this.layersList.appendChild(layerItem);
-        });
-    }
-    
-    selectLayer(layer) {
-        this.deselectAll();
-        this.selectedLayer = layer;
-        
-        const element = this.canvas.querySelector(`[data-layer-id="${layer.id}"]`);
-        if (element) {
-            element.classList.add('selected');
-            this.addResizeHandles(element);
-        }
-        
-        this.updateLayersList();
-        this.updatePropertiesPanel();
-    }
-    
-    deselectAll() {
-        if (this.selectedLayer) {
-            const element = this.canvas.querySelector(`[data-layer-id="${this.selectedLayer.id}"]`);
-            if (element) {
-                element.classList.remove('selected');
-                this.removeResizeHandles(element);
-            }
-        }
-        
-        this.selectedLayer = null;
-        this.updateLayersList();
-        this.updatePropertiesPanel();
-    }
-    
-    addResizeHandles(element) {
-        this.removeResizeHandles(element);
-        
-        const handles = ['nw', 'ne', 'sw', 'se'];
-        handles.forEach(position => {
-            const handle = document.createElement('div');
-            handle.className = `resize-handle ${position}`;
-            handle.dataset.position = position;
-            element.appendChild(handle);
-            
-            handle.addEventListener('mousedown', (e) => {
-                e.stopPropagation();
-                this.startResize(e, position);
-            });
-        });
-    }
-    
-    removeResizeHandles(element) {
-        element.querySelectorAll('.resize-handle').forEach(handle => handle.remove());
-    }
-    
-    updatePropertiesPanel() {
-        if (!this.selectedLayer) {
-            this.propertiesPanel.innerHTML = '<p class="no-selection">要素を選択してください</p>';
             return;
         }
-        
-        const layer = this.selectedLayer;
-        let html = '';
-        
-        if (layer.type === 'text' || layer.type === 'title' || layer.type === 'affiliation') {
-            html = `
-                <div class="property-group">
-                    <h4 data-group="${layer.type}">${layer.type === 'text' ? 'テキスト' : layer.type === 'title' ? 'タイトル' : '著者・所属'}</h4>
-                    <div class="control-group">
-                        <label>内容</label>
-                        <input type="text" id="textContent" value="${layer.text}" />
-                    </div>
-                    <div class="property-row">
-                        <select id="fontFamily">
-                            <option value="Noto Sans JP" ${layer.fontFamily === 'Noto Sans JP' ? 'selected' : ''}>Noto Sans JP</option>
-                            <option value="Inter" ${layer.fontFamily === 'Inter' ? 'selected' : ''}>Inter</option>
-                            <option value="serif" ${layer.fontFamily === 'serif' ? 'selected' : ''}>Serif</option>
-                            <option value="monospace" ${layer.fontFamily === 'monospace' ? 'selected' : ''}>Monospace</option>
-                        </select>
-                        <input type="number" id="fontSize" value="${layer.fontSize}" min="8" max="200" />
-                    </div>
-                    <div class="property-row">
-                        <select id="fontWeight">
-                            <option value="normal" ${layer.fontWeight === 'normal' ? 'selected' : ''}>標準</option>
-                            <option value="bold" ${layer.fontWeight === 'bold' ? 'selected' : ''}>太字</option>
-                        </select>
-                        <input type="color" id="textColor" value="${layer.color}" />
-                    </div>
-                    <div class="control-group">
-                        <label>配置</label>
-                        <select id="textAlign">
-                            <option value="left" ${layer.textAlign === 'left' ? 'selected' : ''}>左揃え</option>
-                            <option value="center" ${layer.textAlign === 'center' ? 'selected' : ''}>中央揃え</option>
-                            <option value="right" ${layer.textAlign === 'right' ? 'selected' : ''}>右揃え</option>
-                        </select>
-                    </div>
-                    ${layer.backgroundColor ? `
-                    <div class="control-group">
-                        <label>背景色</label>
-                        <input type="color" id="backgroundColor" value="${layer.backgroundColor}" />
-                    </div>
-                    ` : ''}
-                </div>
-            `;
-        } else if (layer.type === 'section') {
-            html = `
-                <div class="property-group">
-                    <h4 data-group="section">セクション</h4>
-                    <div class="control-group">
-                        <label>見出し</label>
-                        <input type="text" id="sectionHeading" value="${layer.heading}" />
-                    </div>
-                    <div class="control-group">
-                        <label>編集方法</label>
-                        <p style="font-size: 12px; color: #6b7280; margin: 0; padding: 8px 12px; background: #f9fafb; border-radius: 6px;">
-                            <i class="fas fa-info-circle"></i> 本文はキャンバス上で直接編集できます
-                        </p>
-                    </div>
-                </div>
-                <div class="property-group">
-                    <h4 data-group="heading">見出しスタイル</h4>
-                    <div class="property-row">
-                        <label>文字色</label>
-                        <input type="color" id="headingColor" value="${layer.headingColor || '#ffffff'}" />
-                    </div>
-                    <div class="property-row">
-                        <label>背景色</label>
-                        <input type="color" id="headingBackgroundColor" value="${layer.headingBackgroundColor || '#3b82f6'}" />
-                    </div>
-                </div>
-                <div class="property-group">
-                    <h4 data-group="content">本文スタイル</h4>
-                    <div class="property-row">
-                        <label>文字色</label>
-                        <input type="color" id="contentColor" value="${layer.contentColor || '#1e293b'}" />
-                    </div>
-                    <div class="control-group">
-                        <label>背景色</label>
-                        <p style="font-size: 12px; color: #6b7280; margin: 0; padding: 8px 12px; background: #f8fafc; border-radius: 6px;">
-                            <i class="fas fa-info-circle"></i> 本文背景は灰色に固定されています
-                        </p>
-                    </div>
-                </div>
-            `;
-        }
-        
-        html += `
-            <div class="property-group">
-                <h4 data-group="position">位置とサイズ</h4>
-                <div class="property-row">
-                    <input type="number" id="posX" value="${Math.round(layer.x)}" placeholder="X" />
-                    <input type="number" id="posY" value="${Math.round(layer.y)}" placeholder="Y" />
-                </div>
-                <div class="property-row">
-                    <input type="number" id="width" value="${Math.round(layer.width)}" placeholder="幅" min="10" />
-                    <input type="number" id="height" value="${Math.round(layer.height)}" placeholder="高さ" min="10" />
-                </div>
-            </div>
-        `;
-        
-        this.propertiesPanel.innerHTML = html;
-        this.bindPropertyEvents();
-    }
-    
-    bindPropertyEvents() {
-        if (!this.selectedLayer) return;
-        
-        const layer = this.selectedLayer;
-        
-        // Text properties
-        const textContent = document.getElementById('textContent');
-        if (textContent) {
-            textContent.addEventListener('input', (e) => {
-                layer.text = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const fontFamily = document.getElementById('fontFamily');
-        if (fontFamily) {
-            fontFamily.addEventListener('change', (e) => {
-                layer.fontFamily = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const fontSize = document.getElementById('fontSize');
-        if (fontSize) {
-            fontSize.addEventListener('input', (e) => {
-                layer.fontSize = parseInt(e.target.value);
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const fontWeight = document.getElementById('fontWeight');
-        if (fontWeight) {
-            fontWeight.addEventListener('change', (e) => {
-                layer.fontWeight = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const textColor = document.getElementById('textColor');
-        if (textColor) {
-            textColor.addEventListener('change', (e) => {
-                layer.color = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const textAlign = document.getElementById('textAlign');
-        if (textAlign) {
-            textAlign.addEventListener('change', (e) => {
-                layer.textAlign = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        // Position and size
-        const posX = document.getElementById('posX');
-        if (posX) {
-            posX.addEventListener('input', (e) => {
-                layer.x = parseInt(e.target.value) || 0;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const posY = document.getElementById('posY');
-        if (posY) {
-            posY.addEventListener('input', (e) => {
-                layer.y = parseInt(e.target.value) || 0;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const width = document.getElementById('width');
-        if (width) {
-            width.addEventListener('input', (e) => {
-                layer.width = parseInt(e.target.value) || 10;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const height = document.getElementById('height');
-        if (height) {
-            height.addEventListener('input', (e) => {
-                layer.height = parseInt(e.target.value) || 10;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        // Background color
-        const backgroundColor = document.getElementById('backgroundColor');
-        if (backgroundColor) {
-            backgroundColor.addEventListener('change', (e) => {
-                layer.backgroundColor = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        // Section properties
-        const sectionHeading = document.getElementById('sectionHeading');
-        if (sectionHeading) {
-            sectionHeading.addEventListener('input', (e) => {
-                layer.heading = e.target.value;
-                layer.name = e.target.value || 'セクション';
-                this.updateLayerElement(layer);
-                this.updateLayersList();
-                this.saveState();
-            });
-        }
-        
-        
-        const headingColor = document.getElementById('headingColor');
-        if (headingColor) {
-            headingColor.addEventListener('change', (e) => {
-                layer.headingColor = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const contentColor = document.getElementById('contentColor');
-        if (contentColor) {
-            contentColor.addEventListener('change', (e) => {
-                layer.contentColor = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-        const headingBackgroundColor = document.getElementById('headingBackgroundColor');
-        if (headingBackgroundColor) {
-            headingBackgroundColor.addEventListener('change', (e) => {
-                layer.headingBackgroundColor = e.target.value;
-                this.updateLayerElement(layer);
-                this.saveState();
-            });
-        }
-        
-    }
-    
-    updateLayerElement(layer) {
-        const element = this.canvas.querySelector(`[data-layer-id="${layer.id}"]`);
-        if (!element) return;
-        
-        element.style.left = layer.x + 'px';
-        element.style.top = layer.y + 'px';
-        element.style.width = layer.width + 'px';
-        element.style.height = layer.height + 'px';
-        
-        if (layer.type === 'text') {
-            element.textContent = layer.text;
-            element.style.fontSize = layer.fontSize + 'px';
-            element.style.fontFamily = layer.fontFamily;
-            element.style.fontWeight = layer.fontWeight;
-            element.style.color = layer.color;
-            element.style.textAlign = layer.textAlign;
-        } else if (layer.type === 'title' || layer.type === 'affiliation') {
-            element.textContent = layer.text;
-            element.style.fontSize = layer.fontSize + 'px';
-            element.style.fontFamily = layer.fontFamily;
-            element.style.fontWeight = layer.fontWeight;
-            element.style.color = layer.color;
-            element.style.textAlign = layer.textAlign;
-            element.style.backgroundColor = layer.backgroundColor;
-        } else if (layer.type === 'section') {
-            const heading = element.querySelector('.section-heading');
-            const content = element.querySelector('.section-content');
-            if (heading) {
-                heading.textContent = layer.heading;
-                if (layer.headingColor) {
-                    heading.style.color = layer.headingColor;
-                }
-                if (layer.headingBackgroundColor) {
-                    heading.style.backgroundColor = layer.headingBackgroundColor;
-                }
-            }
-            if (content) {
-                content.textContent = layer.content;
-                if (layer.contentColor) {
-                    content.style.color = layer.contentColor;
-                }
-            }
-        }
-    }
-    
-    toggleLayerVisibility(layer) {
-        layer.visible = !layer.visible;
-        const element = this.canvas.querySelector(`[data-layer-id="${layer.id}"]`);
-        if (element) {
-            element.style.display = layer.visible ? 'block' : 'none';
-        }
-        this.updateLayersList();
-        this.saveState();
-    }
-    
-    deleteLayer(layer) {
-        const index = this.layers.indexOf(layer);
-        if (index > -1) {
-            this.layers.splice(index, 1);
-            const element = this.canvas.querySelector(`[data-layer-id="${layer.id}"]`);
-            if (element) {
-                element.remove();
-            }
-            
-            if (this.selectedLayer === layer) {
-                this.selectedLayer = null;
-            }
-            
-            this.updateLayersList();
-            this.updatePropertiesPanel();
-            this.saveState();
-        }
-    }
-    
-    showNotification(message, type = 'info') {
-        // Remove existing notifications
-        const existingNotification = document.querySelector('.notification');
-        if (existingNotification) {
-            existingNotification.remove();
-        }
-        
-        const iconMap = {
-            'success': 'check-circle',
-            'error': 'exclamation-circle',
-            'warning': 'exclamation-triangle',
-            'info': 'info-circle'
-        };
-        
-        const notification = document.createElement('div');
-        notification.className = `notification notification-${type}`;
-        notification.innerHTML = `
-            <div class="notification-content">
-                <i class="fas fa-${iconMap[type] || 'info-circle'}"></i>
-                <span>${message}</span>
-            </div>
-            <button class="notification-close">
-                <i class="fas fa-times"></i>
-            </button>
-        `;
-        
-        document.body.appendChild(notification);
-        
-        // Add close event
-        notification.querySelector('.notification-close').addEventListener('click', () => {
-            notification.remove();
-        });
-        
-        // Auto remove based on type
-        const autoRemoveTime = type === 'warning' ? 2000 : 3000;
-        setTimeout(() => {
-            if (notification.parentNode) {
-                notification.remove();
-            }
-        }, autoRemoveTime);
-        
-        // Animate in
-        setTimeout(() => {
-            notification.classList.add('show');
-        }, 10);
-    }
-    
-    handleCanvasClick(e) {
-        if (e.target === this.canvas) {
-            this.deselectAll();
-            return;
-        }
-        
-        const element = e.target.closest('.poster-element');
-        if (element) {
-            const layerId = element.dataset.layerId;
-            const layer = this.layers.find(l => l.id === layerId);
-            if (layer) {
-                this.selectLayer(layer);
-            }
-        }
-    }
-    
-    handleMouseDown(e) {
-        const element = e.target.closest('.poster-element');
-        if (!element) return;
-        
-        if (e.target.classList.contains('resize-handle')) {
-            return;
-        }
-        
-        this.isDragging = true;
-        this.isShiftPressed = e.shiftKey; // Track Shift key for disabling snap
-        
-        const rect = element.getBoundingClientRect();
-        const canvasRect = this.canvas.getBoundingClientRect();
-        
-        this.dragOffset = {
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top
-        };
-        
-        e.preventDefault();
-    }
-    
-    handleMouseMove(e) {
-        if (this.isDragging && this.selectedLayer) {
-            const canvasRect = this.canvas.getBoundingClientRect();
-            const x = e.clientX - canvasRect.left - this.dragOffset.x;
-            const y = e.clientY - canvasRect.top - this.dragOffset.y;
-            
-            // Check constraint violations before applying
-            const violations = this.columnLayoutManager.validateConstraintViolation(this.selectedLayer, x, y);
-            
-            // Disable snapping if Shift key is pressed
-            const disableSnap = e.shiftKey;
-            
-            // Apply layout constraints with/without magnetic snapping
-            const constrainedPosition = this.columnLayoutManager.validateDrag(this.selectedLayer, x, y, disableSnap);
-            
-            this.selectedLayer.x = Math.max(0, Math.min(constrainedPosition.x, this.canvas.offsetWidth - constrainedPosition.width));
-            this.selectedLayer.y = Math.max(0, Math.min(constrainedPosition.y, this.canvas.offsetHeight - this.selectedLayer.height));
-            
-            // Apply width constraints
-            if (constrainedPosition.width) {
-                this.selectedLayer.width = constrainedPosition.width;
-            }
-            
-            // Show constraint violations
-            if (!violations.valid) {
-                violations.violations.forEach(violationType => {
-                    this.columnLayoutManager.showConstraintViolation(this.selectedLayer, violationType);
-                });
-            }
-            
-            // Show snap feedback only if snapping occurred
-            if (constrainedPosition.snapped && !disableSnap) {
-                this.showSnapFeedback(this.selectedLayer, constrainedPosition.x, constrainedPosition.y);
-            } else {
-                this.hideSnapFeedback();
-            }
-            
-            this.updateLayerElement(this.selectedLayer);
-            this.updatePropertiesPanel();
-        }
-        
-        if (this.isResizing && this.selectedLayer && this.resizeHandle) {
-            this.handleResize(e);
-        }
-    }
-    
-    handleMouseUp(e) {
-        if (this.isDragging || this.isResizing) {
-            this.saveState();
-        }
-        
-        this.isDragging = false;
-        this.isResizing = false;
-        this.resizeHandle = null;
-        
-        // Hide snap feedback when dragging ends
-        this.hideSnapFeedback();
-    }
-
-    
-    showSnapFeedback(layer, x, y) {
-        this.hideSnapFeedback();
-        
-        const snapLines = this.columnLayoutManager.getSnapLines(layer, x, y);
-        
-        // Create vertical snap lines
-        snapLines.vertical.forEach(line => {
-            const lineElement = document.createElement('div');
-            lineElement.className = 'snap-line vertical';
-            lineElement.style.position = 'absolute';
-            lineElement.style.left = line.x + 'px';
-            lineElement.style.top = '0px';
-            lineElement.style.width = '1px';
-            lineElement.style.height = this.canvas.offsetHeight + 'px';
-            lineElement.style.backgroundColor = '#3b82f6';
-            lineElement.style.pointerEvents = 'none';
-            lineElement.style.zIndex = '1000';
-            this.canvas.appendChild(lineElement);
-        });
-        
-        // Create horizontal snap lines
-        snapLines.horizontal.forEach(line => {
-            const lineElement = document.createElement('div');
-            lineElement.className = 'snap-line horizontal';
-            lineElement.style.position = 'absolute';
-            lineElement.style.left = '0px';
-            lineElement.style.top = line.y + 'px';
-            lineElement.style.width = this.canvas.offsetWidth + 'px';
-            lineElement.style.height = '1px';
-            lineElement.style.backgroundColor = '#3b82f6';
-            lineElement.style.pointerEvents = 'none';
-            lineElement.style.zIndex = '1000';
-            this.canvas.appendChild(lineElement);
-        });
-    }
-    
-    hideSnapFeedback() {
-        const snapLines = this.canvas.querySelectorAll('.snap-line');
-        snapLines.forEach(line => line.remove());
-    }
-    
-    showGridGuides() {
-        if (!this.columnLayoutManager.magneticGrid.showGuides) return;
-        
-        this.hideGridGuides();
-        
-        const gridSize = this.columnLayoutManager.magneticGrid.gridSize;
-        const canvasWidth = this.canvas.offsetWidth;
-        const canvasHeight = this.canvas.offsetHeight;
-        
-        // Create vertical grid lines
-        for (let x = 0; x <= canvasWidth; x += gridSize) {
-            const line = document.createElement('div');
-            line.className = 'grid-guide vertical';
-            line.style.position = 'absolute';
-            line.style.left = x + 'px';
-            line.style.top = '0px';
-            line.style.width = '1px';
-            line.style.height = canvasHeight + 'px';
-            line.style.backgroundColor = '#e5e7eb';
-            line.style.opacity = '0.5';
-            line.style.pointerEvents = 'none';
-            line.style.zIndex = '1';
-            this.canvas.appendChild(line);
-        }
-        
-        // Create horizontal grid lines
-        for (let y = 0; y <= canvasHeight; y += gridSize) {
-            const line = document.createElement('div');
-            line.className = 'grid-guide horizontal';
-            line.style.position = 'absolute';
-            line.style.left = '0px';
-            line.style.top = y + 'px';
-            line.style.width = canvasWidth + 'px';
-            line.style.height = '1px';
-            line.style.backgroundColor = '#e5e7eb';
-            line.style.opacity = '0.5';
-            line.style.pointerEvents = 'none';
-            line.style.zIndex = '1';
-            this.canvas.appendChild(line);
-        }
-    }
-    
-    hideGridGuides() {
-        const gridGuides = this.canvas.querySelectorAll('.grid-guide');
-        gridGuides.forEach(guide => guide.remove());
-    }
-    
-    toggleGridGuides() {
-        this.columnLayoutManager.magneticGrid.showGuides = !this.columnLayoutManager.magneticGrid.showGuides;
-        if (this.columnLayoutManager.magneticGrid.showGuides) {
-            this.showGridGuides();
-        } else {
-            this.hideGridGuides();
-        }
-    }
-    
-    startResize(e, position) {
-        this.isResizing = true;
-        this.resizeHandle = position;
-        e.preventDefault();
-    }
-    
-    handleResize(e) {
-        if (!this.selectedLayer || !this.resizeHandle) return;
-        
-        const canvasRect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - canvasRect.left;
-        const y = e.clientY - canvasRect.top;
-        
-        const layer = this.selectedLayer;
-        const position = this.resizeHandle;
-        
-        let newX = layer.x;
-        let newY = layer.y;
-        let newWidth = layer.width;
-        let newHeight = layer.height;
-        
-        if (position.includes('n')) {
-            newHeight = layer.height + (layer.y - y);
-            newY = y;
-        }
-        if (position.includes('s')) {
-            newHeight = y - layer.y;
-        }
-        if (position.includes('w')) {
-            newWidth = layer.width + (layer.x - x);
-            newX = x;
-        }
-        if (position.includes('e')) {
-            newWidth = x - layer.x;
-        }
-        
-        // Apply layout constraints for resizing
-        const constrainedSize = this.columnLayoutManager.validateResize(layer, newWidth, newHeight);
-        
-        // Use constrained width and height
-        newWidth = constrainedSize.width;
-        newHeight = constrainedSize.height;
-        
-        // For fixed elements, update X position if needed
-        if (this.columnLayoutManager.isFixedElement(layer)) {
-            const config = this.layoutConfig;
-            newX = config.margins.left; // Fixed elements start at left margin
-        } else {
-            // For section elements, maintain column position
-            const columnPos = this.columnLayoutManager.getColumnPosition(layer.columnIndex || 0);
-            newX = columnPos.x;
-        }
-        
-        newX = Math.max(0, Math.min(newX, this.canvas.offsetWidth - newWidth));
-        newY = Math.max(0, Math.min(newY, this.canvas.offsetHeight - newHeight));
-        
-        layer.x = newX;
-        layer.y = newY;
-        layer.width = newWidth;
-        layer.height = newHeight;
-        
-        this.updateLayerElement(layer);
-        this.updatePropertiesPanel();
-    }
-    
-    applyTemplate(templateName) {
-        this.clearCanvas();
-        
-        switch (templateName) {
-            case 'academic':
-                this.canvas.style.background = '#ffffff';
-                // Add title
-                this.addPosterElement('title');
-                // Add affiliation with slight delay to ensure proper layering
-                setTimeout(() => this.addPosterElement('affiliation'), 50);
-                break;
-                
-            default:
-                this.canvas.style.background = '#ffffff';
-                break;
-        }
-        
-        this.saveState();
-    }
-    
-    clearCanvas() {
-        this.layers = [];
-        this.selectedLayer = null;
-        this.canvas.innerHTML = '';
-        this.updateLayersList();
-        this.updatePropertiesPanel();
-    }
-    
-    togglePreview() {
-        this.deselectAll();
-        // Add preview functionality here
-    }
-    
-    showExportModal() {
-        document.getElementById('exportModal').classList.add('active');
-    }
-    
-    hideExportModal() {
-        document.getElementById('exportModal').classList.remove('active');
-    }
-    
-    async exportPoster() {
-        const format = document.getElementById('exportFormat').value;
-        const quality = document.getElementById('exportQuality').value;
-        
-        const loadingBtn = document.getElementById('confirmExport');
-        loadingBtn.classList.add('loading');
-        loadingBtn.disabled = true;
-        
+        const box = insertionBox('section');
+        const heading = type === 'custom' ? '見出し' : button.textContent;
+        insert({ type: 'section', heading, content: '', ...box, tabWidth: box.width, headingHeight: 54,
+            fontSize: 21, headingSize: 25, headingColor: '#ffffff', headingBackgroundColor: navy, contentColor: ink });
+    });
+    $('addTableBtn').onclick = () => insert({
+        type: 'table', name: '表', ...insertionBox('table'), tableData: '項目\t値\nA\t12\nB\t18', fontSize: 20, headingBackgroundColor: navy
+    });
+    $('addImageBtn').onclick = () => imagePicker();
+    $('imageUpload').onchange = e => { uploadImage(e.target.files[0]); e.target.value = ''; };
+    $('posterSize').onchange = updateSize;
+    $('customWidth').oninput = $('customHeight').oninput = updateSize;
+    all('[name=orientation]').forEach(input => input.onchange = () => {
+        model.settings.layout.orientation = input.value;
+        const { width, height } = model.canvas;
+        resizePaper(model, height, width);
+        draw();
+        fitPaper();
+        commit();
+    });
+    $('bgColor').oninput = e => {
+        model.canvas.background = paper.style.backgroundColor = e.target.value;
+        commit('bg');
+    };
+    const arrange = () => {
+        const previous = snapshot(model);
+        model.settings.layout.columns = Number(document.querySelector('[name=columns]:checked').value);
+        model.settings.layout.columnGap = Number($('columnGap').value);
         try {
-            if (format === 'pdf') {
-                await this.exportToPDF();
-            } else {
-                await this.exportToImage(format, quality);
-            }
+            arrangeSections(model);
+            draw();
+            commit();
         } catch (error) {
-            console.error('Export failed:', error);
-            alert('エクスポートに失敗しました。');
-        } finally {
-            loadingBtn.classList.remove('loading');
-            loadingBtn.disabled = false;
-            this.hideExportModal();
+            model = previous;
+            selected = null;
+            draw();
+            notify(error.message);
         }
-    }
-    
-    async exportToImage(format, quality) {
-        const dpiScale = {
-            'low': 1,
-            'medium': 2,
-            'high': 4
+    };
+    all('[name=columns]').forEach(input => input.onchange = arrange);
+    $('columnGap').onchange = arrange;
+    $('columnGap').oninput = () => { $('gapValue').textContent = $('columnGap').value; };
+    for (const [id, key] of Object.entries({ magneticEnabled: 'enabled', gridGuidesEnabled: 'showGuides', gridSize: 'gridSize', snapDistance: 'snapDistance' })) {
+        $(id).oninput = e => {
+            model.settings.grid[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.valueAsNumber;
+            syncPaper();
+            commit(id);
         };
-        
-        const scale = dpiScale[quality];
-        
-        const canvas = await html2canvas(this.canvas, {
-            scale: scale,
-            backgroundColor: null,
-            useCORS: true,
-            allowTaint: true
-        });
-        
-        canvas.toBlob((blob) => {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `poster.${format}`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }, `image/${format}`, format === 'jpg' ? 0.9 : 1);
     }
-    
-    async exportToPDF() {
-        const { jsPDF } = window.jspdf;
-        
-        const canvas = await html2canvas(this.canvas, {
-            scale: 2,
-            backgroundColor: null,
-            useCORS: true,
-            allowTaint: true
-        });
-        
-        const imgWidth = this.canvas.offsetWidth;
-        const imgHeight = this.canvas.offsetHeight;
-        const pdf = new jsPDF({
-            orientation: imgWidth > imgHeight ? 'landscape' : 'portrait',
-            unit: 'px',
-            format: [imgWidth, imgHeight]
-        });
-        
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, imgWidth, imgHeight);
-        pdf.save('poster.pdf');
-    }
-    
-    zoomIn() {
-        this.zoom = Math.min(this.zoom * 1.2, 3);
-        this.canvas.style.transform = `scale(${this.zoom})`;
-    }
-    
-    zoomOut() {
-        this.zoom = Math.max(this.zoom / 1.2, 0.3);
-        this.canvas.style.transform = `scale(${this.zoom})`;
-    }
-    
-    fitToScreen() {
-        const wrapper = document.querySelector('.canvas-wrapper');
-        const wrapperRect = wrapper.getBoundingClientRect();
-        const canvasRect = this.canvas.getBoundingClientRect();
-        
-        const scaleX = (wrapperRect.width - 80) / this.canvas.offsetWidth;
-        const scaleY = (wrapperRect.height - 80) / this.canvas.offsetHeight;
-        
-        this.zoom = Math.min(scaleX, scaleY, 1);
-        this.canvas.style.transform = `scale(${this.zoom})`;
-    }
-    
-    saveState() {
-        const state = {
-            layers: JSON.parse(JSON.stringify(this.layers)),
-            background: this.canvas.style.background,
-            canvasStyle: {
-                width: this.canvas.style.width,
-                height: this.canvas.style.height
-            }
-        };
-        
-        this.history = this.history.slice(0, this.historyIndex + 1);
-        this.history.push(state);
-        this.historyIndex++;
-        
-        if (this.history.length > 50) {
-            this.history.shift();
-            this.historyIndex--;
-        }
-    }
-    
-    undo() {
-        if (this.historyIndex > 0) {
-            this.historyIndex--;
-            this.restoreState(this.history[this.historyIndex]);
-        }
-    }
-    
-    redo() {
-        if (this.historyIndex < this.history.length - 1) {
-            this.historyIndex++;
-            this.restoreState(this.history[this.historyIndex]);
-        }
-    }
-    
-    restoreState(state) {
-        this.clearCanvas();
-        this.layers = JSON.parse(JSON.stringify(state.layers));
-        this.canvas.style.background = state.background;
-        this.canvas.style.width = state.canvasStyle.width;
-        this.canvas.style.height = state.canvasStyle.height;
-        
-        this.layers.forEach(layer => {
-            this.renderLayer(layer);
-        });
-        
-        this.updateLayersList();
-        this.updatePropertiesPanel();
-    }
-    
-    handleKeyboard(e) {
-        if (e.ctrlKey || e.metaKey) {
-            switch (e.key) {
-                case 'z':
-                    e.preventDefault();
-                    if (e.shiftKey) {
-                        this.redo();
-                    } else {
-                        this.undo();
-                    }
-                    break;
-                case 'y':
-                    e.preventDefault();
-                    this.redo();
-                    break;
-            }
-        }
-        
-        if (e.key === 'Delete' && this.selectedLayer) {
-            e.preventDefault();
-            this.deleteLayer(this.selectedLayer);
-        }
-    }
+    $('panBtn').onclick = () => panMode(!viewport.classList.contains('panning'));
+    let panStart;
+    viewport.addEventListener('pointerdown', event => {
+        if (!viewport.classList.contains('panning') || event.pointerType !== 'mouse') return;
+        viewport.setPointerCapture(event.pointerId);
+        panStart = { x: event.clientX + viewport.scrollLeft, y: event.clientY + viewport.scrollTop };
+        event.preventDefault();
+    });
+    viewport.addEventListener('pointermove', event => {
+        if (!panStart) return;
+        viewport.scrollLeft = panStart.x - event.clientX;
+        viewport.scrollTop = panStart.y - event.clientY;
+    });
+    viewport.addEventListener('lostpointercapture', () => { panStart = null; });
+    $('zoomInBtn').onclick = () => zoomBy(1.25);
+    $('zoomOutBtn').onclick = () => zoomBy(.8);
+    $('fitToScreenBtn').onclick = fitPaper;
+    $('focusBtn').onclick = toggleFocus;
+    $('undoBtn').onclick = () => moveHistory(-1);
+    $('redoBtn').onclick = () => moveHistory(1);
+    $('previewBtn').onclick = togglePreview;
+    $('exportBtn').onclick = showExport;
+    $('exportQuality').onchange = exportSettings;
+    $('cancelExport').onclick = () => $('exportModal').close();
+    $('confirmExport').onclick = exportPoster;
+    $('printBtn').onclick = () => {
+        $('exportModal').close();
+        window.print();
+    };
+    paper.addEventListener('pointerdown', pointerStart);
+    paper.addEventListener('pointermove', pointerMove);
+    paper.addEventListener('pointerup', pointerFinish);
+    paper.addEventListener('pointercancel', pointerFinish);
+    viewport.addEventListener('pointerdown', e => {
+        if (e.target === viewport && !viewport.classList.contains('panning')) select(null);
+    });
+    document.addEventListener('keydown', shortcuts);
+    new ResizeObserver(() => { if (fit) fitPaper(); }).observe(viewport);
+    mobile.addEventListener('change', updateMobile);
+    updateMobile();
 }
 
-// Column Layout Manager Class
-class ColumnLayoutManager {
-    constructor(posterEditor) {
-        this.posterEditor = posterEditor;
-        // CLAUDE.MD仕様に従って修正: title, affiliation が固定要素
-        this.fixedElementTypes = ['title', 'affiliation'];
-        this.initializeMagneticGrid();
-    }
-    
-    initializeMagneticGrid() {
-        this.magneticGrid = {
-            enabled: true,
-            snapDistance: 10, // pixels
-            gridSize: 20, // pixels - size of grid squares
-            showGuides: true
-        };
-    }
-
-    snapToGrid(x, y) {
-        if (!this.magneticGrid.enabled) {
-            return { x, y };
+function init() {
+    bindControls();
+    replaceProject(model, false);
+    projectHistory.push(snapshot(model));
+    historyIndex = 0;
+    savedState = projectHistory[0];
+    updateHistory();
+    try {
+        if (sessionStorage.getItem(draftKey)) {
+            $('draft').hidden = false;
+            document.querySelector('main').inert = true;
+            document.querySelector('header').inert = true;
         }
-        
-        const gridSize = this.magneticGrid.gridSize;
-        const snapDistance = this.magneticGrid.snapDistance;
-        
-        // Calculate nearest grid points
-        const nearestGridX = Math.round(x / gridSize) * gridSize;
-        const nearestGridY = Math.round(y / gridSize) * gridSize;
-        
-        // Check if within snap distance
-        const distanceX = Math.abs(x - nearestGridX);
-        const distanceY = Math.abs(y - nearestGridY);
-        
-        return {
-            x: distanceX <= snapDistance ? nearestGridX : x,
-            y: distanceY <= snapDistance ? nearestGridY : y,
-            snapped: distanceX <= snapDistance || distanceY <= snapDistance
-        };
+    } catch {
+        $('saveStatus').textContent = 'このタブでは一時保存できません';
     }
-    
-    snapToElements(layer, x, y) {
-        if (!this.magneticGrid.enabled) {
-            return { x, y };
+    function dismiss() {
+        $('draft').hidden = true;
+        document.querySelector('main').inert = false;
+        document.querySelector('header').inert = false;
+    }
+    $('restoreDraft').onclick = async () => {
+        try {
+            await openProject(JSON.parse(sessionStorage.getItem(draftKey)), true);
+            if ($('draft').hidden) dismiss();
+        } catch {
+            notify('一時保存データを開けませんでした。');
         }
-        
-        const snapDistance = this.magneticGrid.snapDistance;
-        const otherLayers = this.posterEditor.layers.filter(l => l.id !== layer.id);
-        let snappedX = x;
-        let snappedY = y;
-        let snapped = false;
-        
-        for (const otherLayer of otherLayers) {
-            // Check for horizontal alignment (left edges)
-            if (Math.abs(x - otherLayer.x) <= snapDistance) {
-                snappedX = otherLayer.x;
-                snapped = true;
-            }
-            // Check for horizontal alignment (right edges)
-            else if (Math.abs((x + layer.width) - (otherLayer.x + otherLayer.width)) <= snapDistance) {
-                snappedX = otherLayer.x + otherLayer.width - layer.width;
-                snapped = true;
-            }
-            // Check for horizontal center alignment
-            else if (Math.abs((x + layer.width/2) - (otherLayer.x + otherLayer.width/2)) <= snapDistance) {
-                snappedX = otherLayer.x + otherLayer.width/2 - layer.width/2;
-                snapped = true;
-            }
-            
-            // Check for vertical alignment (top edges)
-            if (Math.abs(y - otherLayer.y) <= snapDistance) {
-                snappedY = otherLayer.y;
-                snapped = true;
-            }
-            // Check for vertical alignment (bottom edges)
-            else if (Math.abs((y + layer.height) - (otherLayer.y + otherLayer.height)) <= snapDistance) {
-                snappedY = otherLayer.y + otherLayer.height - layer.height;
-                snapped = true;
-            }
-            // Check for vertical center alignment
-            else if (Math.abs((y + layer.height/2) - (otherLayer.y + otherLayer.height/2)) <= snapDistance) {
-                snappedY = otherLayer.y + otherLayer.height/2 - layer.height/2;
-                snapped = true;
-            }
+    };
+    $('discardDraft').onclick = () => {
+        if (!confirm('このタブの一時保存を破棄しますか？')) return;
+        try { sessionStorage.removeItem(draftKey); } catch { notify('一時保存を消去できませんでした。'); }
+        dismiss();
+    };
+    window.addEventListener('pagehide', () => { if (lastEdit || historyIndex > 0) persistDraft(); });
+    window.addEventListener('beforeunload', event => {
+        if (projectHistory[historyIndex] !== savedState) {
+            persistDraft();
+            event.preventDefault();
+            event.returnValue = true;
         }
-        
-        return { x: snappedX, y: snappedY, snapped };
-    }
-    
-    getSnapLines(layer, x, y) {
-        const snapDistance = this.magneticGrid.snapDistance;
-        const otherLayers = this.posterEditor.layers.filter(l => l.id !== layer.id);
-        const snapLines = {
-            vertical: [],
-            horizontal: []
-        };
-        
-        for (const otherLayer of otherLayers) {
-            // Vertical snap lines
-            if (Math.abs(x - otherLayer.x) <= snapDistance) {
-                snapLines.vertical.push({ x: otherLayer.x, type: 'left' });
-            }
-            if (Math.abs((x + layer.width) - (otherLayer.x + otherLayer.width)) <= snapDistance) {
-                snapLines.vertical.push({ x: otherLayer.x + otherLayer.width, type: 'right' });
-            }
-            if (Math.abs((x + layer.width/2) - (otherLayer.x + otherLayer.width/2)) <= snapDistance) {
-                snapLines.vertical.push({ x: otherLayer.x + otherLayer.width/2, type: 'center' });
-            }
-            
-            // Horizontal snap lines
-            if (Math.abs(y - otherLayer.y) <= snapDistance) {
-                snapLines.horizontal.push({ y: otherLayer.y, type: 'top' });
-            }
-            if (Math.abs((y + layer.height) - (otherLayer.y + otherLayer.height)) <= snapDistance) {
-                snapLines.horizontal.push({ y: otherLayer.y + otherLayer.height, type: 'bottom' });
-            }
-            if (Math.abs((y + layer.height/2) - (otherLayer.y + otherLayer.height/2)) <= snapDistance) {
-                snapLines.horizontal.push({ y: otherLayer.y + otherLayer.height/2, type: 'center' });
-            }
-        }
-        
-        return snapLines;
-    }
-
-    
-    showConstraintViolation(layer, violationType) {
-        const messages = {
-            horizontalMove: {
-                message: "この要素は横移動できません",
-                guide: "縦方向のみ移動可能です"
-            },
-            columnWidth: {
-                message: "幅はカラム内で統一されています", 
-                guide: "高さの調整は可能です"
-            }
-        };
-        
-        const violation = messages[violationType];
-        if (violation && this.posterEditor.showNotification) {
-            this.posterEditor.showNotification(violation.message + " - " + violation.guide, 'warning');
-        }
-    }
-    
-    validateConstraintViolation(layer, newX, newY) {
-        if (this.isFixedElement(layer)) {
-            return { valid: true };
-        }
-        
-        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
-        let violations = [];
-        
-        // Check for horizontal movement violation
-        if (Math.abs(newX - columnPos.x) > 5) {
-            violations.push('horizontalMove');
-        }
-        
-        return {
-            valid: violations.length === 0,
-            violations: violations
-        };
-    }
-    
-    getCanvasDimensions() {
-        const canvas = this.posterEditor.canvas;
-        return {
-            width: parseInt(canvas.style.width) || 595,
-            height: parseInt(canvas.style.height) || 842
-        };
-    }
-    
-    calculateColumnWidth() {
-        const config = this.posterEditor.layoutConfig;
-        const canvasDims = this.getCanvasDimensions();
-        const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
-        const totalGaps = (config.columns - 1) * config.columnGap;
-        return (contentWidth - totalGaps) / config.columns;
-    }
-    
-    getColumnPosition(columnIndex) {
-        const config = this.posterEditor.layoutConfig;
-        const columnWidth = this.calculateColumnWidth();
-        const x = config.margins.left + (columnIndex * (columnWidth + config.columnGap));
-        return {
-            x: x,
-            width: columnWidth
-        };
-    }
-    
-    getContentStartY() {
-        const config = this.posterEditor.layoutConfig;
-        const titleElements = this.posterEditor.layers.filter(layer => 
-            this.fixedElementTypes.includes(layer.type)); // elementType → type に修正
-        
-        let maxY = config.margins.top;
-        titleElements.forEach(element => {
-            const elementBottom = element.y + element.height + 20; // 20px gap after title elements
-            maxY = Math.max(maxY, elementBottom);
-        });
-        
-        return maxY;
-    }
-    
-    isFixedElement(layer) {
-        // layer.type プロパティを使用して判定（CLAUDE.MD仕様に合わせる）
-        return this.fixedElementTypes.includes(layer.type);
-    }
-    
-    redistributeElements() {
-        const config = this.posterEditor.layoutConfig;
-        
-        // Position fixed elements (title, author) first
-        this.positionFixedElements();
-        
-        // Position column elements
-        this.positionColumnElements();
-        
-        // Re-render all layers
-        this.posterEditor.layers.forEach(layer => {
-            if (layer.element) {
-                this.updateElementPosition(layer);
-            }
-        });
-    }
-    
-    positionFixedElements() {
-        const config = this.posterEditor.layoutConfig;
-        const canvasDims = this.getCanvasDimensions();
-        const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
-        
-        let currentY = config.margins.top;
-        
-        this.posterEditor.layers
-            .filter(layer => this.isFixedElement(layer))
-            .sort((a, b) => {
-                // CLAUDE.MD仕様に従い、title → affiliation の順序
-                const order = { 'title': 0, 'affiliation': 1 };
-                return order[a.type] - order[b.type];
-            })
-            .forEach(layer => {
-                layer.x = config.margins.left;
-                layer.y = currentY;
-                layer.width = contentWidth;
-                currentY += layer.height + 20; // 20px gap between fixed elements
-            });
-    }
-    
-    positionColumnElements() {
-        const config = this.posterEditor.layoutConfig;
-        const columnElements = this.posterEditor.layers.filter(layer => !this.isFixedElement(layer));
-        const contentStartY = this.getContentStartY();
-        
-        // Group elements by their target column
-        const columnGroups = Array.from({ length: config.columns }, () => []);
-        
-        columnElements.forEach((element, index) => {
-            // Assign element to column (round-robin for now)
-            const columnIndex = element.columnIndex !== undefined ? element.columnIndex : index % config.columns;
-            element.columnIndex = columnIndex;
-            columnGroups[columnIndex].push(element);
-        });
-        
-        // Position elements within each column
-        columnGroups.forEach((elements, columnIndex) => {
-            const columnPos = this.getColumnPosition(columnIndex);
-            let currentY = contentStartY;
-            
-            elements.forEach(element => {
-                element.x = columnPos.x;
-                element.y = currentY;
-                element.width = columnPos.width;
-                element.columnIndex = columnIndex;
-                
-                // Apply constraints
-                this.applyElementConstraints(element);
-                
-                currentY += element.height + 20; // 20px gap between elements
-            });
-        });
-    }
-    
-    applyElementConstraints(element) {
-        // Ensure elements don't move horizontally within their column
-        const columnPos = this.getColumnPosition(element.columnIndex || 0);
-        element.x = columnPos.x;
-        element.width = columnPos.width;
-        
-        // Ensure minimum height
-        element.height = Math.max(element.height, 60);
-    }
-    
-    updateElementPosition(layer) {
-        if (layer.element) {
-            layer.element.style.left = layer.x + 'px';
-            layer.element.style.top = layer.y + 'px';
-            layer.element.style.width = layer.width + 'px';
-            layer.element.style.height = layer.height + 'px';
-        }
-    }
-    
-    validateDrag(layer, newX, newY, disableSnap = false) {
-        let snappedPos = { x: newX, y: newY, snapped: false };
-        
-        // Apply magnetic snapping only if not disabled
-        if (!disableSnap && this.magneticGrid.enabled) {
-            snappedPos = this.snapToGrid(newX, newY);
-            const elementSnap = this.snapToElements(layer, snappedPos.x, snappedPos.y);
-            
-            // Use element snapping if it occurred, otherwise use grid snapping
-            if (elementSnap.snapped) {
-                snappedPos = elementSnap;
-            }
-        }
-        
-        // Fixed elements (title, affiliation) can move freely (with/without snapping)
-        if (this.isFixedElement(layer)) {
-            // 固定要素は100%幅を保持
-            const config = this.posterEditor.layoutConfig;
-            const canvasDims = this.getCanvasDimensions();
-            const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
-            
-            return { 
-                x: snappedPos.x, 
-                y: snappedPos.y, 
-                width: contentWidth,
-                valid: true,
-                snapped: snappedPos.snapped
-            };
-        }
-        
-        // Section elements: 横移動禁止、カラム幅統一
-        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
-        return {
-            x: columnPos.x, // Force to column position - 横移動禁止
-            y: snappedPos.y, // Allow vertical movement with/without snapping
-            width: columnPos.width, // カラム幅統一
-            valid: true,
-            snapped: snappedPos.snapped
-        };
-    }
-    
-    validateResize(layer, newWidth, newHeight) {
-        // Fixed elements (title, affiliation) can resize freely
-        if (this.isFixedElement(layer)) {
-            // 固定要素は100%幅を保持
-            const config = this.posterEditor.layoutConfig;
-            const canvasDims = this.getCanvasDimensions();
-            const contentWidth = canvasDims.width - (config.margins.left + config.margins.right);
-            
-            return { 
-                width: contentWidth, 
-                height: Math.max(newHeight, 60),
-                valid: true 
-            };
-        }
-        
-        // Section elements have fixed width (column width)
-        const columnPos = this.getColumnPosition(layer.columnIndex || 0);
-        return {
-            width: columnPos.width, // Force to column width - カラム幅統一
-            height: Math.max(newHeight, 80), // Allow height changes with minimum
-            valid: true
-        };
-    }
+    });
 }
 
-// Initialize the poster editor when the page loads
-document.addEventListener('DOMContentLoaded', () => {
-    new PosterEditor();
-});
+init();
