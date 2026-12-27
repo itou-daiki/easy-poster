@@ -7,8 +7,8 @@ const viewport = document.querySelector('.canvas-wrapper');
 const mobile = matchMedia('(max-width: 820px)');
 const draftKey = 'easyPoster.work.v2';
 const projectHistory = [];
-const labels = { title: '題名', affiliation: '所属・班', text: '文字', section: '項目', image: '画像', table: '表' };
-let model = createPoster();
+const labels = { title: '題名', affiliation: '所属・班', text: '文字', section: '項目', image: '画像', table: '表', shape:'図形', chart:'グラフ' };
+let model = newPoster();
 let selected = null;
 let zoom = 1;
 let fit = true;
@@ -104,6 +104,7 @@ function moveHistory(direction) {
     const index = historyIndex + direction;
     if (!projectHistory[index]) return;
     const id = selected?.id;
+    const view = currentView;
     const previousZoom = !fit && projectHistory[index].canvas.width === model.canvas.width &&
         projectHistory[index].canvas.height === model.canvas.height ? zoom : null;
     historyIndex = index;
@@ -113,6 +114,7 @@ function moveHistory(direction) {
         setZoom(previousZoom);
     }
     if (id) select(model.layers.find(layer => layer.id === id));
+    if(view==="bulk") showPanel(view);
     updateHistory();
     scheduleDraft();
 }
@@ -132,7 +134,7 @@ async function openProject(data, recovery = false) {
     const before = projectHistory[historyIndex];
     try {
         const next = parsePoster(data);
-        for (const layer of next.layers) {
+        for (const layer of [...next.layers,...(next.peer?.layers||[])]) {
             if (layer.type === 'image' && layer.src) {
                 const img = new Image();
                 img.src = layer.src;
@@ -156,7 +158,7 @@ async function openProject(data, recovery = false) {
 function startTemplate(template) {
     if (projectHistory[historyIndex] !== savedState && !confirm('新しい作品に切り替えますか？「戻す」で復元できます。')) return;
     $('newDialog').close();
-    replaceProject(createPoster(template));
+    replaceProject(newPoster(template));
 }
 
 function updateSize() {
@@ -173,12 +175,21 @@ function updateSize() {
     else if (layout.orientation === 'landscape') [w, h] = [h, w];
     model.settings.size = size;
     resizePaper(model, w, h);
+    if(layout.margin!=null){
+        const mm = Math.min(layout.margin,Math.floor(Math.min(w,h)*.10*25.4/72));
+        insetPoster(model,mm);
+        layout.margin=mm;
+    }
     draw();
     fitPaper();
     commit(custom ? 'custom' : null);
 }
 
 function syncPaper() {
+    syncBulk();
+    syncType();
+    $('paperMargin').value=model.settings.layout.margin??'';
+    $('spacingNote').textContent='';
     const { size, layout, grid, template } = model.settings;
     const { background, width, height } = model.canvas;
     $('posterSize').value = size;
@@ -244,6 +255,8 @@ function zoomBy(factor) {
 
 function showPanel(view) {
     currentView = view;
+    $('bulkPanel').hidden=view!=='bulk';
+    if(view==='bulk'){syncBulk();syncType();}
     $('paperPanel').hidden = view !== 'paper';
     if (view === 'paper') {
         const hint = document.querySelector('.howto');
@@ -272,17 +285,24 @@ function layerElement(layer) {
 
 function renderTable(element, layer) {
     const table = document.createElement('table');
+    table.style.fontFamily=typeface(layer.fontFamily||font);
     table.style.fontSize = layer.fontSize + 'px';
+    let offset=0;
     tableRows(layer.tableData).forEach((values, i) => {
         const row = table.insertRow();
         for (const value of values) {
             const cell = document.createElement(i ? 'td' : 'th');
-            cell.textContent = value;
-            if (!i) cell.style.background = layer.headingBackgroundColor;
+            richField(cell,layer,'tableData',offset,value);
+            offset+=value.length+1;
+            if (!i && !model.settings.layout.apa) {
+                cell.style.background = layer.headingBackgroundColor;
+                cell.style.color = layer.headingColor || '#ffffff';
+            }
             row.append(cell);
         }
     });
     element.replaceChildren(table);
+    tableSizing(table,layer);
 }
 
 function applyGeometry(element, layer) {
@@ -303,20 +323,20 @@ function fitImage(image, layer) {
     image.style.top = (layer.height - h) / 2 + 'px';
 }
 
-function renderLayer(layer) {
+function renderLayer(layer, dest=paper) {
     const el = document.createElement('div');
     el.className = 'poster-element ' + layer.type;
     el.dataset.layerId = layer.id;
-    el.style.fontFamily = layer.fontFamily + ', Hiragino Sans, Meiryo, sans-serif';
+    el.style.fontFamily = typeface(layer.fontFamily || font);
     applyGeometry(el, layer);
     const text = (key, className) => {
         const child = document.createElement('div');
         child.className = className;
         child.dataset.field = key;
-        child.textContent = layer[key];
+        richField(child,layer,key);
         child.tabIndex = -1;
         child.addEventListener('input', () => {
-            layer[key] = child.innerText;
+            editText(layer,key,child.innerText);
             const field = $('propertiesContent').querySelector('[data-key="' + key + '"]');
             if (field) field.value = layer[key];
             updateList();
@@ -329,22 +349,29 @@ function renderLayer(layer) {
         el.append(child);
         return child;
     };
-    if (layer.type === 'image') {
+    const layout=model.settings.layout;
+    const body=['table','chart','image'].includes(layer.type) && !layer.badge ? mediaBox(el,layer,layout) : el;
+    const h=parseFloat(body.style.height)||layer.height;
+    if(layer.type==='shape') el.append(shapeGraphic(layer));
+    else if(layer.type==='chart') {
+        try { body.append(chartGraphic(layer,h,layout)); }
+        catch(error) { body.textContent=error.message; body.classList.add('chart-error'); }
+    } else if (layer.type === 'image') {
         if (layer.src) {
             const image = document.createElement('img');
             // html2canvas does not reproduce object-fit. Use the same contained
             // image rectangle for both the live poster and exported bitmap.
-            image.onload = () => fitImage(image, layer);
+            image.onload = () => fitImage(image, {...layer,height:h});
             image.src = layer.src;
             image.alt = layer.name;
             image.draggable = false;
-            el.append(image);
+            body.append(image);
         } else {
             el.classList.add('empty-badge');
             el.textContent = '＋校章';
         }
     } else if (layer.type === 'table') {
-        renderTable(el, layer);
+        renderTable(body, layer);
     } else if (layer.type === 'section') {
         el.classList.add('section-element');
         el.classList.toggle('flat', !!layer.flat);
@@ -369,25 +396,25 @@ function renderLayer(layer) {
         content.style.color = layer.color;
         content.style.textAlign = layer.textAlign;
     }
-    const existing = layerElement(layer);
+    const existing = dest===paper ? layerElement(layer) : null;
     if (existing) existing.replaceWith(el);
-    else paper.append(el);
-    if (layer === selected) markSelected(el, layer);
+    else dest.append(el);
+    if (dest===paper && layer === selected) markSelected(el, layer);
     return el;
 }
 
 function draw() {
     syncPaper();
     paper.replaceChildren();
-    model.layers.forEach(renderLayer);
+    model.layers.forEach(l=>renderLayer(l));
     updateList();
     renderProperties();
     checkOverflow();
 }
 
 function checkOverflow() {
-    const clipped = all('#posterCanvas [data-field], #posterCanvas table').map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
-        el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+    const clipped = all('#posterCanvas [data-field], #posterCanvas table, #posterCanvas .graphic-caption, #posterCanvas .chart-error').map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
+        el.clientWidth && (el.classList.contains('chart-error') || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
     const warning = $('overflowWarning');
     warning.hidden = !clipped.length;
     if (clipped.length) {
@@ -399,10 +426,14 @@ function checkOverflow() {
 function markSelected(element, layer) {
     element.classList.add('selected');
     if (layer.locked) return;
-    for (const pos of ['nw', 'ne', 'sw', 'se']) {
+    for (const pos of ['nw', 'ne', 'sw', 'se','n','s','w','e']) {
         const handle = document.createElement('span');
         handle.className = 'resize-handle ' + pos;
         handle.dataset.resize = pos;
+        if (lockedWidth(layer,model) && (pos==='w'||pos==='e')) {
+            handle.classList.add('fixed-handle');
+            handle.title='クリックして横幅の固定を解除';
+        }
         element.append(handle);
     }
 }
@@ -430,7 +461,7 @@ function updateList() {
             const button = document.createElement('button');
             button.className = name;
             button.textContent = label;
-            button.title = label + ' ' + nameOf(layer);
+            button.title = name==='layer-name' ? label : label + ' ' + nameOf(layer);
             button.addEventListener('click', handler);
             row.append(button);
         };
@@ -449,6 +480,16 @@ function updateList() {
 
 function deleteLayer(layer) {
     if (layer.locked) return notify('固定を解除すると削除できます。');
+    if (layer.type==='section') {
+        const figures=blockFigures(model,layer);
+        if(figures.some(l=>l.locked))return notify('図表の位置固定を解除してください。');
+        if((layer.content || figures.length) && !confirm('「'+layer.heading+'」の本文と欄内の図表・文字'+figures.length+'件を削除しますか？「戻す」で復元できます。'))return;
+        if(editBlock(p=>{
+            const target=p.layers.find(l=>l.id===layer.id);
+            removeSection(p,target,blockFigures(p,target));
+        })) notify('項目を削除しました。「戻す」で復元できます。');
+        return;
+    }
     model.layers.splice(model.layers.indexOf(layer), 1);
     layerElement(layer).remove();
     if (selected === layer) select(null);
@@ -460,6 +501,7 @@ function deleteLayer(layer) {
 function renderProperties() {
     const layer = selected;
     const host = $('propertiesContent');
+    clearRange();
     host.replaceChildren();
     if (!layer) {
         host.textContent = '紙面または一覧から要素を選択してください。';
@@ -490,15 +532,20 @@ function renderProperties() {
         if (kind === 'number') {
             const pos = ['x', 'y'].includes(key);
             input.min = pos ? 0 : key.endsWith('ize') ? 6 : 10;
-            input.max = key.endsWith('ize') ? 300 : 2000;
+            input.max = key.endsWith('ize') ? 300 : key==='strokeWidth' ? 30 : 4000;
+            if (key==='strokeWidth') input.min=1;
         }
         if (kind === 'color') label.className = 'swatch';
         input.id = id;
         input.dataset.key = key;
+        if (['width','x'].includes(key)) input.disabled=lockedWidth(layer,model)||!!layer.locked;
+        if (['height','y'].includes(key) && layer.locked) input.disabled=true;
         input.value = layer[key] ?? '';
         input.oninput = () => {
             if (kind === 'number' && (!input.value || !input.checkValidity())) return;
-            layer[key] = kind === 'number' ? input.valueAsNumber : input.value;
+            if (key==='height' && layer.type==='section') return;
+            if (['text','heading','content','tableData','number','caption'].includes(key)) editText(layer,key,input.value);
+            else layer[key] = kind === 'number' ? input.valueAsNumber : input.value;
             if (key === 'width' && layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
             constrain(layer, model.canvas);
             renderLayer(layer);
@@ -506,16 +553,32 @@ function renderProperties() {
             commit(layer.id + key);
         };
         if (kind === 'number') input.onchange = () => { if (selected === layer) syncGeometry(); };
+        if (key==='height' && layer.type==='section') input.onchange=()=>{
+            if(!input.value || !input.checkValidity()) return syncGeometry();
+            if(!editBlock(p=>changeHeight(p,p.layers.find(l=>l.id===layer.id),input.valueAsNumber),layer.id)) syncGeometry();
+        };
         label.append(input);
         parent.append(label);
     }
     if (layer.type === 'image') {
         action(layer.src ? '画像を差し替える' : '校章の画像を選ぶ', () => imagePicker(layer));
     } else if (layer.type === 'table') {
+        const hint=document.createElement('p');
+        hint.className='howto'; hint.textContent='列の境界をダブルクリックすると幅、行の境界なら高さを内容に合わせます。';
+        host.append(hint);
+        action('表全体を内容に合わせる',()=>fitTable(layer,'all'));
         field('tableData', '表のデータ（タブまたはカンマ区切り）', 'textarea');
         field('fontSize', '文字サイズ', 'number');
         field('headingBackgroundColor', '見出しの色', 'color');
     } else if (layer.type === 'section') {
+        const row=group();
+        action('1列にする',()=>{
+            if(bandAt(model,layer).full)return notify('すでに全幅の項目です。');
+            editBlock(p=>fullRow(p,p.layers.find(l=>l.id===layer.id)),layer.id);
+        },row);
+        action('この下に挿入',()=>openInsert(layer),row);
+        action('この上に挿入',()=>openInsert(layer,true));
+        action('一括設定',()=>showPanel('bulk'));
         field('heading', '見出し', 'text', 'sectionHeading');
         field('content', '本文', 'textarea', 'sectionContent');
         const fonts = group();
@@ -524,6 +587,18 @@ function renderProperties() {
         field('headingBackgroundColor', '見出しの背景', 'color');
         field('headingColor', '見出しの文字', 'color');
         field('contentColor', '本文の文字', 'color');
+    } else if (layer.type === 'shape') {
+        field('shape','図形','select','shape',host,{rect:'四角形',ellipse:'楕円',triangle:'三角形',line:'直線',arrow:'矢印'});
+        field('color','線の色','color','strokeColor');
+        field('strokeWidth','線の太さ','number');
+        field('backgroundColor','塗りの色','color');
+        action(layer.noFill?'塗りを戻す':'塗りなし',()=>{layer.noFill=!layer.noFill;draw();commit();});
+    } else if (layer.type === 'chart') {
+        field('chartType','種類','select','chartType',host,{bar:'棒グラフ',line:'折れ線グラフ'});
+        field('chartTitle','グラフ内の見出し・単位','text');
+        field('chartData','区分と数値（1行目は列名）','textarea');
+        field('color','グラフの色','color','chartColor');
+        field('fontSize','文字サイズ','number');
     } else {
         field('text', '内容', 'textarea', 'textContent');
         field('fontFamily', '書体', 'select', 'fontFamily', host, {
@@ -536,6 +611,14 @@ function renderProperties() {
         field('color', '文字色', 'color', 'textColor');
         if (layer.backgroundColor) field('backgroundColor', '背景色', 'color');
     }
+    if(['image','chart','table'].includes(layer.type)&&!layer.badge) {
+        field('number','図表番号','text','figureNumber');
+        field('caption','キャプション','text');
+    }
+    if(['table','shape','chart'].includes(layer.type))
+        action('この要素をSVGで保存',()=>{clearGuides();download(exportSVG(layerElement(layer),layer.width,layer.height),'svg');});
+    if (layer.type==='section'||layer.type==='title')
+        action(lockedWidth(layer,model)?'横幅の固定を解除':'横幅を固定',toggleWidthLock);
     const pos = group();
     field('x', '左から', 'number', 'posX', pos);
     field('y', '上から', 'number', 'posY', pos);
@@ -569,6 +652,18 @@ function syncGeometry() {
 }
 
 function insert(definition) {
+    const layout=model.settings.layout;
+    if(definition.type==='table'){
+        const palette=sharedColors(model);
+        definition.headingBackgroundColor=palette.headingBackgroundColor;
+        definition.headingColor=palette.headingColor;
+        definition.fontFamily=layout.tableFont||font;
+        definition.fontSize=layout.tableSize||Math.max(6,Math.round(20*sizedRatio(model)));
+    }
+    if(definition.type==='text' || definition.type==='section'){
+        if(layout.bodySize)definition.fontSize=layout.bodySize;
+        if(layout.bodyFont)definition.fontFamily=layout.bodyFont;
+    }
     const layer = addLayer(model, definition);
     renderLayer(layer);
     select(layer);
@@ -580,7 +675,7 @@ function insert(definition) {
 // placed illustrations so the next insert does not cover them by default.
 function insertionBox(kind) {
     const { width, height } = model.canvas;
-    const desired = { text: 68, table: 154, image: 285, section: 220 }[kind];
+    const desired = Math.round({ text: 68, table: 154, image: 285, section: 220, chart:310, shape:115 }[kind]*sizedRatio(model));
     const visible = model.layers.filter(item => item.visible);
     const priority = item => item === selected ? 0 : /結果|検証|改善案|方法/.test(item.heading) ? 1 : 2;
     const panels = visible.filter(item => item.type === 'section' && !item.summary)
@@ -663,12 +758,14 @@ function pointerStart(event) {
     const element = event.target.closest('.poster-element');
     if (!element) return select(null);
     const layer = model.layers.find(l => l.id === element.dataset.layerId);
+    if(event.target.closest('table') && tableEdge(event,layer))return;
+    if(event.target.classList.contains('fixed-handle')) {toggleWidthLock();return;}
     const resize = event.target.dataset.resize;
     const field = event.target.closest('[data-field]');
     const wasSelected = layer === selected;
     if (!wasSelected) select(layer);
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, layer, element,
-        start: { ...layer }, resize, field, wasSelected, moved: false };
+        start: { ...layer }, resize, field, wasSelected, moved: false, original:layer.type==='section'?snapshot(model):null };
     paper.setPointerCapture(event.pointerId);
 }
 
@@ -679,24 +776,45 @@ function pointerMove(event) {
     const dy = (event.clientY - pointer.y) / zoom;
     if (!pointer.moved && Math.hypot(dx, dy) * zoom < 4) return;
     pointer.moved = true;
+    const fixed=lockedWidth(layer,model);
     if (resize) {
-        const left = resize.includes('w'), top = resize.includes('n');
-        layer.width = bound(start.width + (left ? -dx : dx), 10, left ? start.x + start.width : model.canvas.width - start.x);
-        layer.height = bound(start.height + (top ? -dy : dy), 10, top ? start.y + start.height : model.canvas.height - start.y);
-        if (left) layer.x = start.x + start.width - layer.width;
-        if (top) layer.y = start.y + start.height - layer.height;
-        if (layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
+        const left=resize.includes('w'), top=resize.includes('n');
+        if (!fixed && (left||resize.includes('e'))) {
+            layer.width=bound(start.width+(left?-dx:dx),10,left?start.x+start.width:model.canvas.width-start.x);
+            if(left)layer.x=start.x+start.width-layer.width;
+        }
+        if(top||resize.includes('s')){
+            layer.height=bound(start.height+(top?-dy:dy),10,top?start.y+start.height:model.canvas.height-start.y);
+            if(top)layer.y=start.y+start.height-layer.height;
+        }
     } else {
-        const { grid } = model.settings;
-        const snap = value => {
-            const nearest = Math.round(value / grid.gridSize) * grid.gridSize;
-            return grid.enabled && !event.shiftKey && Math.abs(value - nearest) <= grid.snapDistance ? nearest : value;
-        };
-        layer.x = snap(start.x + dx);
-        layer.y = snap(start.y + dy);
+        if(!fixed) layer.x=start.x+dx;
+        layer.y=start.y+dy;
     }
-    constrain(layer, model.canvas);
-    applyGeometry(element, layer);
+    constrain(layer,model.canvas);
+    alignLayer(layer,start,resize,event.shiftKey);
+    if(layer.type==='section' && resize?.includes('s')) {
+        const next=snapshot(pointer.original);
+        const copy=next.layers.find(l=>l.id===layer.id);
+        try {
+            changeHeight(next,copy,layer.height);
+            pointer.failure=null;
+        } catch(error){
+            pointer.failure=error.message;
+            Object.assign(layer,start);
+        }
+        for(const l of next.layers) {
+            const live=model.layers.find(item=>item.id===l.id);
+            if(live!==layer){
+                Object.assign(live,l);
+                applyGeometry(layerElement(live),live);
+            }
+        }
+    }
+    if (layer.type==='section' && layer.width!==start.width) layer.tabWidth=layer.width;
+    applyGeometry(element,layer);
+    const heading=element.querySelector('.section-heading');
+    if(heading)heading.style.width=Math.min(layer.tabWidth,layer.width)+'px';
     const image = element.querySelector('img');
     if (image) fitImage(image, layer);
     syncGeometry();
@@ -704,14 +822,27 @@ function pointerMove(event) {
 
 function pointerFinish(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
-    const { layer, moved, field, wasSelected, resize, start } = pointer;
+    clearGuides();
+    const { layer, moved, field, wasSelected, resize, start, original, failure } = pointer;
     pointer = null;
+    if(original && (event.type==='pointercancel'||failure)) {
+        model=original;selected=model.layers.find(l=>l.id===layer.id);draw();
+        if(failure)notify(failure);
+        return;
+    }
     if (event.type === 'pointercancel') {
         Object.assign(layer, start);
         renderLayer(layer);
         syncGeometry();
     } else if (moved) {
-        renderLayer(layer);
+        if (original && model.settings.layout.autoGap && !resize) {
+            try{autoAdjust(model,false);}
+            catch(e){
+                model=original;selected=model.layers.find(l=>l.id===layer.id);
+                draw();notify(e.message);return;
+            }
+            draw();
+        } else renderLayer(layer);
         commit();
     } else if (layer.badge && !layer.src) {
         imagePicker(layer);
@@ -736,6 +867,15 @@ function shortcuts(event) {
         saveProject();
         return;
     }
+    if (!preview && modifier && !event.altKey && ['b','u'].includes(event.key.toLowerCase())
+        && (event.target.isContentEditable || event.target.closest('#propertiesContent'))) {
+        captureRange();
+        if (rangeEdit) {
+            event.preventDefault();
+            styleRange(event.key.toLowerCase()==='b'?'bold':'underline');
+        }
+        return;
+    }
     if (preview || event.target.isContentEditable || event.target.matches('select,input,textarea')) return;
     const key = event.key.toLowerCase();
     if (modifier && (key === 'z' || key === 'y')) {
@@ -751,6 +891,7 @@ function shortcuts(event) {
     const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
     if (!dir || selected.locked) return;
     event.preventDefault();
+    if (dir[0] && lockedWidth(selected,model)) return;
     selected.x += dir[0] * (event.shiftKey ? 10 : 1);
     selected.y += dir[1] * (event.shiftKey ? 10 : 1);
     constrain(selected, model.canvas);
@@ -776,6 +917,9 @@ function togglePreview() {
 }
 
 function exportSettings() {
+    const svg=$('exportFormat').value==='svg';
+    $('exportQuality').disabled=svg;
+    if(svg){$('exportSize').textContent='図形・グラフ・文字を拡大できます。';return 1;}
     const { width, height } = model.canvas;
     const scale = { low: 1, medium: 2, high: 4 }[$('exportQuality').value];
     const maxScale = Math.floor(Math.sqrt(33554432 / (width * height)));
@@ -803,12 +947,23 @@ async function exportPoster() {
     button.disabled = true;
     button.textContent = '出力中…';
     try {
+        if (format==='svg'){
+            await document.fonts.ready;
+            download(exportSVG(paper,model.canvas.width,model.canvas.height,model.canvas.background),'svg');
+            $('exportModal').close();
+            return;
+        }
         if (!window.html2canvas || (format === 'pdf' && !window.jspdf)) {
             throw Error('出力機能を読み込めません。通信環境を確認するか「印刷」を使ってください。');
         }
         await document.fonts.ready;
         await Promise.all([...paper.querySelectorAll('img')].map(img => img.decode()));
         const { width, height } = model.canvas;
+        if(format==='pdf' && model.peer) {
+            await saveTwoPagePDF(exportSettings());
+            $('exportModal').close();
+            return;
+        }
         const canvas = await html2canvas(paper, {
             scale: exportSettings(), width, height, logging: false, backgroundColor: null,
             onclone(doc) {
@@ -849,9 +1004,13 @@ function updateMobile() {
 }
 
 function bindControls() {
+    bindType();bindBulk();bindEditor();
+    $('addChartBtn').onclick=()=>insert({type:'chart',name:'グラフ',chartType:'bar',chartTitle:'',
+        chartData:'場所,地表面温度（℃）\n日なた,39\n木陰,31',color:'#145a87',fontSize:Math.round(19*sizedRatio(model)),...insertionBox('chart')});
+    $('addShapeBtn').onclick=()=>insert({type:'shape',name:'図形',shape:'rect',strokeWidth:4,color:'#145a87',backgroundColor:'#dceeff',...insertionBox('shape')});
     $('studyChoices').innerHTML = $('templateChoices').innerHTML;
     for (const button of all('#newChoices [data-template]')) {
-        const sample = createPoster(button.dataset.template);
+        const sample = newPoster(button.dataset.template);
         const frame = document.createElement('span');
         frame.className = 'miniature';
         frame.setAttribute('aria-hidden', 'true');
@@ -897,7 +1056,7 @@ function bindControls() {
         type: 'text', text: 'テキストを入力', fontSize: 24, fontWeight: 'normal',
         textAlign: 'left', color: ink, ...insertionBox('text')
     });
-    $('addSectionBtn').onclick = () => $('sectionDialog').showModal();
+    $('addSectionBtn').onclick = () => openInsert();
     all('[data-element]').forEach(button => button.onclick = () => {
         $('sectionDialog').close();
         const type = button.dataset.element;
@@ -914,8 +1073,11 @@ function bindControls() {
         }
         const box = insertionBox('section');
         const heading = type === 'custom' ? '見出し' : button.textContent;
-        insert({ type: 'section', heading, content: '', ...box, tabWidth: box.width, headingHeight: 54,
-            fontSize: 21, headingSize: 25, headingColor: '#ffffff', headingBackgroundColor: navy, contentColor: ink });
+        const [side,id]=$('insertAnchor').value.split(':');
+        if(id) return editBlock(p=>insertSection(p,p.layers.find(l=>l.id===id),side==='before',heading));
+        const ratio=sizedRatio(model);
+        insert({type:'section',heading,content:'',...box,tabWidth:box.width,headingHeight:Math.round(54*ratio),
+            fontSize:Math.round(21*ratio),headingSize:Math.round(25*ratio),...sharedColors(model)});
     });
     $('addTableBtn').onclick = () => insert({
         type: 'table', name: '表', ...insertionBox('table'), tableData: '項目\t値\nA\t12\nB\t18', fontSize: 20, headingBackgroundColor: navy
@@ -925,9 +1087,12 @@ function bindControls() {
     $('posterSize').onchange = updateSize;
     $('customWidth').oninput = $('customHeight').oninput = updateSize;
     all('[name=orientation]').forEach(input => input.onchange = () => {
-        model.settings.layout.orientation = input.value;
-        const { width, height } = model.canvas;
-        resizePaper(model, height, width);
+        sharedEdit(p=>{
+            p.settings.layout.orientation=input.value;
+            const {width,height}=p.canvas;
+            resizePaper(p,height,width);
+            if (p.settings.layout.margin!=null) insetPoster(p,p.settings.layout.margin);
+        });
         draw();
         fitPaper();
         commit();
@@ -983,7 +1148,7 @@ function bindControls() {
     $('redoBtn').onclick = () => moveHistory(1);
     $('previewBtn').onclick = togglePreview;
     $('exportBtn').onclick = showExport;
-    $('exportQuality').onchange = exportSettings;
+    $('exportQuality').onchange = $('exportFormat').onchange = exportSettings;
     $('cancelExport').onclick = () => $('exportModal').close();
     $('confirmExport').onclick = exportPoster;
     $('printBtn').onclick = () => {

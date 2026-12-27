@@ -107,7 +107,7 @@ p { margin: 0 0 12px; color: var(--muted); }
 .layer-panel { border-top: 1px solid var(--line); padding-top: 14px; }
 .layer-item { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); }
 .layer-item button { border: 0; background: transparent; padding: 5px; font-size: 12px; color: var(--muted); font-weight: normal; }
-.layer-item .layer-name { flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; text-align: left; font-weight: 700; color: var(--ink); font-size: 13px; }
+.layer-item .layer-name { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; text-align: left; font-weight: 700; color: var(--ink); font-size: 13px; }
 .layer-item.muted .layer-name { color: var(--muted); font-weight: normal; }
 .layer-item.active { background: var(--active); }
 .layer-item.active .layer-name { color: var(--deep); }
@@ -192,7 +192,7 @@ details p { font-size: 13px; }
 }
 .summary .section-heading { border-radius: 24px; padding-inline: 0; }
 .summary .section-content { top: 0; }
-.poster-element.table { overflow: hidden; }
+.poster-element.table { overflow: visible; }
 .poster-element table { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fff; }
 .poster-element th, .poster-element td { text-align: center; border: 1px solid #7f8fa1; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
 .poster-element th { color: white; }
@@ -292,3 +292,82 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .panning, .panning .canvas { cursor: grab; touch-action: pan-x pan-y; }
 .panning:active { cursor: grabbing; }
 #panBtn:not([hidden]) + #actionHint { display: none; }
+
+/* Pages and artwork */
+#pageNav {display:flex;gap:3px}
+#pageNav [aria-pressed=true]{background:var(--blue);color:var(--on-blue)}
+.brand .credit{font-size:11px;display:block;white-space:nowrap;color:var(--muted)}
+#bulkPanel h2{font-size:15px;margin:16px 0 5px;border-top:1px solid var(--line);padding-top:12px}
+#bulkPanel h2:first-child{margin-top:0;border:0;padding-top:0}
+#bulkPanel p,#consultDialog p,#insertOptions p{font-size:13px;line-height:1.55}
+#bulkPanel p{margin:5px 0}
+#spacingNote,#contrastNote,.chart-error{color:var(--error)}
+#palettes{display:flex;gap:3px}
+#palettes button{font-size:12px;padding:0 5px;border:0;color:white;flex:auto}
+#spacingForm button,#jumpBulk{width:100%;margin:4px 0;font-size:13px}
+#templateChoices [data-template=main]{grid-column:1/-1}
+.font-pair{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:6px}
+.font-pair label{min-width:0}
+#selectionTools{position:sticky;top:44px;z-index:2;background:var(--paper);padding:4px 0;border-bottom:1px solid var(--blue)}
+#selectionTools p{font-size:12px;margin:0;color:var(--deep)}
+#selectionTools div{display:grid;grid-template-columns:1fr 1.6fr 1fr 1fr 1.4fr;gap:2px}
+#selectionTools :is(button,input){min-width:0;padding:1px 3px;font-size:13px;height:38px}
+#reviewText{width:100%;min-height:11rem;resize:vertical;padding:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+#consultDialog a{color:var(--deep)}
+#consultDialog fieldset label{display:inline-block;margin-right:10px}
+#consultDialog{width:min(650px,96%);max-height:92dvh;overflow:auto}
+#consultDialog p{margin:10px 0}
+#consultBtn{color:var(--deep);background:var(--tint)}
+.square-heads :is(.section-heading,.banner,.section-content){border-radius:0}
+.poster-element :is(.graphic-body,.graphic-caption){position:relative;width:100%;overflow:hidden;color:#17202c;line-height:1.32}
+.graphic-body svg,.shape>svg{width:100%;height:100%;display:block;pointer-events:none}
+.graphic-caption{background:white;text-align:center}
+.graphic-caption b{margin-right:.6em}
+.apa .graphic-caption{text-align:left}
+.apa .graphic-caption b{display:block}
+.apa .graphic-caption span{font-style:italic}
+.apa .poster-element :is(th,td){background:white;color:#161616;border:none}
+.apa .poster-element th{border-block:2px solid #161616}
+.apa .poster-element tr:last-child td{border-bottom:2px solid #161616}
+.resize-handle{border-width:var(--line-width);border-radius:50%;max-width:28%;max-height:32%}
+.resize-handle.n,.resize-handle.s{left:50%;transform:translateX(-50%);cursor:ns-resize}
+.resize-handle.e,.resize-handle.w{top:50%;transform:translateY(-50%);cursor:ew-resize}
+.resize-handle.n{top:0;translate:0% -55%}.resize-handle.s{bottom:0;translate:0% 55%}
+.resize-handle.e{right:0;translate:55% 0%}.resize-handle.w{left:0;translate:-55% 0%}
+.resize-handle.fixed-handle{background:#47576b;cursor:pointer}
+.fixed-handle::after{content:"";position:absolute;inset:12% 22% 40%;border:var(--line-width) solid white;border-radius:50% 50% 0 0;border-bottom-width:calc(2 * var(--line-width))}
+.align-guide{position:absolute;pointer-events:none;z-index:1000;color:#a20061}
+.align-guide span{white-space:nowrap;background:#a20061;color:#fff;font-weight:bold;position:absolute;padding:.15em .4em}
+.guide-x{top:0;height:100%;border-left:var(--line-width) dashed currentColor}
+.guide-y{left:0;width:100%;border-top:var(--line-width) dashed currentColor}
+.guide-match{outline:var(--line-width) dashed currentColor}
+#printSheets{display:none}
+#printSheets.render-export{display:block;position:fixed;left:-20000px;top:0}
+.printed-sheet{position:relative;overflow:hidden;break-inside:avoid}
+.printed-sheet+.printed-sheet{break-before:page}
+@media (max-width:1100px){.header-actions{gap:4px}.header-actions button{font-size:12px;padding-inline:5px}}
+@media (max-width:820px){
+    .brand .credit{font-size:10px}
+    .header-actions{flex-wrap:wrap;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .header-actions button{padding:3px 1px;min-height:33px;font-size:12px}
+    .quick{grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
+    .quick button{font-size:12px;padding:3px 0}
+    .quick button::before{content:none}
+    .inspector-tabs button{font-size:13px;padding:4px 1px}
+    .main-content{grid-template-rows:auto minmax(0,1fr) 34%}
+    #templateChoices{grid-template-columns:1fr 1fr}
+    #templateChoices [data-template=main]{grid-column:auto}
+    #templateChoices button{font-size:12px}
+    #pageNav{flex-basis:100%}
+    #pageNav button{min-height:28px}
+}
+@media (max-width:375px){
+    .header-actions button{font-size:11px}
+    .quick button{font-size:11px}
+    .brand h1{font-size:20px}
+}
+@media print{
+    .app-container,dialog,#notification,.align-guide,#selectionTools{display:none!important}
+    #printSheets{display:block!important}
+    .printed-sheet .canvas{transform-origin:top left!important}
+}

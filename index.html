@@ -7,6 +7,9 @@
     <link rel="stylesheet" href="styles.css">
     <style id="printSize"></style>
     <script defer src="project.js"></script>
+    <script defer src="vectors.js"></script>
+    <script defer src="blocks.js"></script>
+    <script defer src="editing.js"></script>
     <script defer src="script.js"></script>
     <script defer src="vendor/html2canvas-1.4.1.min.js"></script>
     <script defer src="vendor/jspdf-2.5.1.umd.min.js"></script>
@@ -14,12 +17,13 @@
 <body>
     <div class="app-container">
         <header class="header-content">
-            <div class="brand"><h1>easyPoster</h1><p>研究ポスター作成</p></div>
+            <div class="brand"><h1>easyPoster</h1><p class="credit">Created by Dit-Lab,(Daiki ITO)</p></div>
             <div class="file-status">
                 <input id="projectTitle" aria-label="作品名" maxlength="100" value="無題のポスター">
                 <span id="saveStatus" role="status"></span>
             </div>
             <nav class="header-actions" aria-label="作品">
+                <button id="consultBtn">ChatGPTに相談</button>
                 <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">新規・ひな形</button>
                 <button id="importBtn">開く</button>
                 <button id="saveProjectBtn" title="再編集用の作品ファイルを保存">作品を保存</button>
@@ -40,6 +44,8 @@
                     <button id="addTextBtn">文字</button>
                     <button id="addImageBtn">画像</button>
                     <button id="addTableBtn">表</button>
+                    <button id="addChartBtn">グラフ</button>
+                    <button id="addShapeBtn">図形</button>
                     <button id="addSectionBtn">項目</button>
                 </div>
                 <div class="layer-panel">
@@ -49,6 +55,9 @@
             </aside>
             <section class="workspace" aria-label="ポスター">
                 <div class="canvas-tools">
+                    <div id="pageNav" role="group" aria-label="編集する用紙" hidden>
+                        <button id="sheet1">1枚目</button><button id="sheet2">2枚目</button>
+                    </div>
                     <button id="undoBtn" title="元に戻す">戻す</button>
                     <button id="redoBtn">やり直す</button>
                     <button id="zoomOutBtn" aria-label="縮小">−</button>
@@ -70,24 +79,27 @@
             <aside class="inspector">
                 <nav class="inspector-tabs" aria-label="設定">
                     <button data-view="paper" aria-pressed="true">用紙</button>
+                    <button data-view="bulk" aria-pressed="false">一括設定</button>
                     <button data-view="edit" aria-pressed="false">編集</button>
                     <button data-view="layers" aria-pressed="false">要素一覧</button>
                 </nav>
                 <div id="paperPanel">
                     <h2>レイアウト</h2>
+                    <button type="button" id="jumpBulk">配色・書体・間隔を一括設定</button>
                     <p class="howto" hidden></p>
                     <div id="templateChoices" class="choices">
-                        <button data-template="main">本探究</button>
+                        <button data-template="main">ひた学Ⅰ・最終発表</button>
                         <button data-template="pre">プレ探究</button>
                         <button data-template="plan">構想発表</button>
-                        <button data-template="academic">研究発表</button>
+                        <button data-template="academic">一般の研究発表</button>
                         <button data-template="blank">白紙</button>
                     </div>
                     <button id="browseTemplates">ひな形をすべて見る（11種類）</button>
                     <h2>用紙設定</h2>
                     <label for="posterSize">サイズ</label>
                     <select id="posterSize">
-                        <option value="a2">A2（420 × 594 mm）</option>
+                        <option value="a0">A0（841 × 1189 mm）</option>
+                            <option value="a2">A2（420 × 594 mm）</option>
                         <option value="a3">A3（297 × 420 mm）</option>
                         <option value="a4">A4（210 × 297 mm）</option>
                         <option value="letter">レター</option>
@@ -133,7 +145,62 @@
                         <input type="range" id="snapDistance" min="1" max="30">
                     </details>
                 </div>
+                <div id="bulkPanel" hidden>
+                    <h2>書式セット</h2>
+                    <label for="stylePreset">本文・図表の書式</label>
+                    <select id="stylePreset">
+                        <option value="school">学校発表</option>
+                        <option value="apa">論文調（APA参考）</option>
+                        <option value="poster">遠くから読む発表用</option>
+                        <option value="custom" disabled>個別に設定</option>
+                    </select>
+                    <p id="presetNote" class="howto"></p>
+                    <div id="fontOptions"></div>
+                    <h2>見出しの配色</h2>
+                    <p class="howto">題名・項目・表の見出しをまとめて変更します。</p>
+                    <div id="palettes" role="group" aria-label="見出しの配色">
+                        <button data-shade="#050a30">紺</button>
+                        <button data-shade="#145a87">青</button>
+                        <button data-shade="#006451">緑</button>
+                        <button data-shade="#833047">えんじ</button>
+                        <button data-shade="#34393e">墨</button>
+                    </div>
+                    <label class="swatch">見出しの背景<input id="allBackground" type="color"></label>
+                    <label class="swatch">見出しの文字<input id="allHeading" type="color"></label>
+                    <label class="swatch">本文の文字<input id="allBody" type="color"></label>
+                    <p id="contrastNote" role="status" hidden>文字と背景が近い色です。明るさの差を大きくしてください。</p>
+                    <fieldset id="cornerStyle"><legend>見出しの形</legend><div class="segments">
+                        <input type="radio" id="rounded" name="corner" value="round"><label for="rounded">角丸</label>
+                        <input type="radio" id="square" name="corner" value="square"><label for="square">四角</label>
+                    </div></fieldset>
+                    <h2>外側の余白</h2>
+                    <label>上下左右（mm）<input type="number" id="paperMargin" min="0" max="120" step="1" placeholder="元の配置"></label>
+                    <h2>項目ブロックの間隔</h2>
+                    <p class="howto">外側の余白を保ちます。上下だけ指定すると、横幅はそのままです。</p>
+                    <form id="spacingForm">
+                        <div class="pair">
+                            <label>上下（mm）<input id="verticalGap" type="number" min="0" max="60" step="0.1" placeholder="変更なし"></label>
+                            <label>左右（mm）<input id="horizontalGap" type="number" min="0" max="60" step="0.1" placeholder="変更なし"></label>
+                        </div>
+                        <p id="currentGaps" class="howto"></p>
+                        <button class="btn-primary" id="applySpacing">間隔をそろえる</button>
+                        <button type="button" id="autoSpace">今だけ自動調整</button>
+                        <label><input type="checkbox" id="autoGap"> 編集のたびに自動調整</label>
+                        <p id="spacingNote" role="status"></p>
+                    </form>
+                    <label><input type="checkbox" id="lockWidths" checked> 項目と題名の横幅・左右位置を固定</label>
+                    <p class="howto">固定中も高さは変えられます。左右の間隔や段数を指定したときは幅もそろいます。</p>
+                </div>
                 <div id="propertiesPanel" hidden>
+                    <div id="selectionTools" hidden>
+                        <p>選択した文字の書式</p>
+                        <div><input type="color" id="rangeColor" aria-label="選択した文字の色">
+                            <input type="number" id="rangeSize" aria-label="選択した文字のサイズ" min="6" max="300">
+                            <button id="rangeBold" aria-label="太字"><b>B</b></button>
+                            <button id="rangeUnderline" aria-label="下線"><u>U</u></button>
+                            <button id="rangeClear">解除</button>
+                        </div>
+                    </div>
                     <div id="propertiesContent"></div>
                 </div>
                 <div id="mobileLayers" hidden></div>
@@ -153,26 +220,51 @@
                 <button data-template="n2">N型・結果2つ</button>
                 <button data-template="n2summary">N型・結果2つと要約</button>
             </div>
-            <h3>課題研究の最終発表</h3>
+            <h3>課題研究の最終発表　A0を2枚</h3><p>1枚目は背景と方法、2枚目は結果とまとめ。1ページずつ編集します。</p>
             <div class="choices">
-                <button data-template="wide2">横2段</button>
-                <button data-template="wide3">横3段</button>
+                <button data-template="final2">A0 2枚・2段</button>
+                <button data-template="final3">A0 2枚・3段</button>
             </div>
         </div>
         <form method="dialog"><button>キャンセル</button></form>
     </dialog>
+    <dialog id="consultDialog" aria-labelledby="consultTitle">
+        <h2 id="consultTitle">ChatGPTに相談</h2>
+        <p>チェックしたい観点を選びます。図の画像、所属、非表示の項目は含めません。本文中の名前や未公開情報は自分で削除してください。</p>
+        <fieldset><legend>相談すること</legend>
+            <label><input type="checkbox" checked value="logic"> 論理の飛躍</label>
+            <label><input type="checkbox" checked value="display"> 見せ方</label>
+            <label><input type="checkbox" checked value="design"> 研究デザイン</label>
+        </fieldset>
+        <label for="reviewText">送る前に内容を確認・編集</label>
+        <textarea id="reviewText" rows="10"></textarea>
+        <p>コピー後、ChatGPTの入力欄に貼り付けて送信します。自動送信はしません。</p>
+        <div id="reviewStatus" role="status"></div>
+        <div class="modal-actions"><button id="closeReview">閉じる</button>
+        <button class="btn-primary" id="copyReview">相談文をコピー</button>
+        <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPTを開く ↗</a></div>
+    </dialog>
     <dialog id="sectionDialog">
         <h2>項目を追加</h2>
+        <div id="insertOptions">
+            <label for="insertAnchor">挿入する位置</label>
+            <select id="insertAnchor"></select>
+            <p>同じ段の項目の高さを調整します。題名と所属は独立した要素です。</p>
+        </div>
         <div class="choices">
             <button data-element="title">題名</button>
             <button data-element="affiliation">著者・所属</button>
             <button data-element="abstract">概要</button>
             <button data-element="background">背景</button>
+            <button data-element="question">問題提起</button>
+            <button data-element="preliminary">予備調査</button>
             <button data-element="purpose">目的</button>
-            <button data-element="method">研究の方法</button>
+            <button data-element="hypothesis">仮説</button>
+            <button data-element="prior">先行研究</button>
+            <button data-element="method">研究方法</button>
             <button data-element="results">結果</button>
             <button data-element="discussion">考察</button>
-            <button data-element="conclusion">まとめ</button>
+            <button data-element="conclusion">まとめと今後の課題</button>
             <button data-element="references">引用参考文献</button>
             <button data-element="acknowledgments">謝辞</button>
             <button data-element="custom">自由な見出し</button>
@@ -183,17 +275,19 @@
         <h2>出力・印刷</h2>
         <p id="exportWarning" role="status"></p>
         <p>再編集するには「作品を保存」で .eposter ファイルを残してください。</p>
+        <p>線と文字を保つには「SVG」か「印刷・PDF保存」を選びます。写真は元の解像度のままです。</p>
         <label for="exportFormat">形式</label>
-        <select id="exportFormat"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="pdf">PDF</option></select>
+        <select id="exportFormat"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="pdf">PDF（画像）</option><option value="svg">SVG（ベクター）</option></select>
         <label for="exportQuality">解像度</label>
         <select id="exportQuality"><option value="low">標準</option><option value="medium" selected>高精細</option><option value="high">印刷用</option></select>
         <p id="exportSize"></p>
         <div class="modal-actions">
             <button id="cancelExport">キャンセル</button>
-            <button id="printBtn">印刷</button>
+            <button id="printBtn">印刷・PDF保存</button>
             <button class="btn-primary" id="confirmExport">ダウンロード</button>
         </div>
     </dialog>
+    <div id="printSheets" aria-hidden="true"></div>
     <input type="file" id="imageUpload" aria-label="画像ファイル" accept="image/*" hidden>
     <input type="file" id="projectImport" aria-label="作品ファイル" accept=".eposter" hidden>
     <div id="notification" role="status" hidden></div>

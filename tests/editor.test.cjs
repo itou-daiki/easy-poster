@@ -77,7 +77,7 @@ test('用紙変更の取り消し・やり直しとカスタム範囲外の拒�
     await p.click('#templateChoices [data-template=blank]');
     await p.selectOption('#posterSize', 'square');
     await p.click('#undoBtn');
-    assert.deepEqual(await size(p), [1191, 1684]);
+    assert.deepEqual(await size(p), [2384, 3370]);
     await p.click('#redoBtn');
     assert.equal(await p.inputValue('#posterSize'), 'square');
     await p.selectOption('#posterSize', 'custom');
@@ -121,7 +121,7 @@ test('学術ポスターを横向きで3段から1段に戻しても項目が重
     const rows = await p.locator('.section-element').evaluateAll(nodes =>
         nodes.map(el => [el.offsetTop, el.offsetTop + el.offsetHeight]));
     assert.equal(rows.length, 6);
-    assert.ok(rows.every(([top, bottom], i) => top >= (rows[i-1]?.[1] || 0) && bottom <= 1191));
+    assert.ok(rows.every(([top, bottom], i) => top >= (rows[i-1]?.[1] || 0) && bottom <= 2384));
 });
 
 test('空白での出力を案内し、選択枠・グリッドを除いたプレビューから編集に戻れる', async t => {
@@ -206,7 +206,7 @@ test('画面倍率を変えて画像を移動・リサイズし、取り消し�
 test('研究用の雛形から本文を直接編集し、用紙に収まった図表付きの作品を保存', async t => {
     const p = await open(t);
     await p.click('#templateChoices [data-template=academic]');
-    for (const name of ['背景・研究動機', '目的', '方法', '結果', '考察', '引用参考文献']) {
+    for (const name of ['背景', '予備調査', '研究方法', '結果', 'まとめと今後の課題', '引用参考文献']) {
         assert.ok((await p.locator('.section-heading').allTextContents()).includes(name));
     }
     const body = p.locator('.section-content').first();
@@ -215,7 +215,7 @@ test('研究用の雛形から本文を直接編集し、用紙に収まった�
     await p.click('#previewBtn');
     assert.equal(await body.innerText(), '校庭と図書室の温度を比べる。');
     const project = JSON.parse(await download(p, '#saveProjectBtn'));
-    assert.ok(project.layers.every(el => el.x >= 0 && el.y >= 0 && el.x + el.width <= 1191 && el.y + el.height <= 1684));
+    assert.ok(project.layers.every(el => el.x >= 0 && el.y >= 0 && el.x + el.width <= 2384 && el.y + el.height <= 3370));
     assert.ok(project.layers.some(el => el.type === 'table'));
 });
 
@@ -252,7 +252,7 @@ test('タッチ操作で題名と本文を直接編集し、表を配置して�
     await title.tap();
     await title.fill('水辺の日陰を調べる');
     await p.tap('[data-view=layers]');
-    await p.locator('.layer-name').filter({ hasText: '疑問' }).tap();
+    await p.locator('.layer-name').filter({ hasText: '問題提起' }).tap();
     await p.fill('#sectionContent', '日陰は何度涼しいのか。');
     await p.tap('#addTableBtn');
     await p.fill('#tableData', '場所,温度\n川辺,22');
@@ -269,8 +269,9 @@ test('タッチ操作で題名と本文を直接編集し、表を配置して�
     if (process.env.CAPTURE_DIR) await p.screenshot({ path: process.env.CAPTURE_DIR + '/learn-easy-poster-390.png' });
 });
 
-test('本探究の紙面を完成し、端の欠け・グリッド・高解像度画像・PDF・復元後の編集を確認', async t => {
+test('ひた学Ⅰ最終発表の紙面を完成し、端の欠け・グリッド・高解像度画像・PDF・復元後の編集を確認', async t => {
     const p = await open(t);
+    await p.selectOption('#posterSize','a2');
     await p.fill('#projectTitle', '日陰の温度調査');
     const edit = async (index, id, text) => {
         await p.locator('.layer-name').nth(index).click();
@@ -367,13 +368,13 @@ test('本探究の紙面を完成し、端の欠け・グリッド・高解像�
 
 for (const [key, count, landscape] of [
     ['main', 7], ['pre', 6], ['plan', 6], ['z', 6], ['n', 7], ['n2', 7],
-    ['n2summary', 8], ['wide2', 7, true], ['wide3', 9, true]
+    ['n2summary', 8], ['final2', 4], ['final3', 6]
 ]) {
     test(key + ' の全項目と紙面方向を検査し、保存・復元後に再編集して画像出力', async t => {
         const p = await open(t);
         await p.click('#newBtn');
         await p.click('#newChoices [data-template=' + key + ']');
-        const dims = landscape ? [1684, 1191] : [1191, 1684];
+        const dims = [2384,3370];
         assert.deepEqual(await size(p), dims);
         assert.equal(await p.locator('.section-element').count(), count);
         assert.equal(await p.isVisible('#overflowWarning'), false);
