@@ -105,7 +105,9 @@ function chartGraphic(layer, height, layout) {
     const xMid = (left+right)/2, yMid = (top+bottom)/2;
     text(f*.7, yMid, axes.y, bottom-top, .94, {class:'axis-y','dominant-baseline':'central',
         transform:'rotate(-90 '+(f*.7)+' '+yMid+')'});
-    text(xMid,height-f*.34,axes.x,right-left,.94,{class:'axis-x'});
+    // Leave space for Japanese font descenders in WebKit as well as Chromium.
+    const axisY = height-f*.56;
+    text(xMid,axisY,axes.x,right-left,.94,{class:'axis-x'});
     brackets.forEach(({left,right,text:label},i) => {
         const x1 = cx(left), x2 = cx(right), mid = (x1+x2)/2, level = (headerSpace+1.3+i*1.7)*f;
         strokes('bracket',[[x1,level+f*.34,x1,level],[x1,level,x2,level],[x2,level,x2,level+f*.34]],'#152535',line*1.25);
@@ -136,7 +138,7 @@ function chartGraphic(layer, height, layout) {
     }
     points.forEach(({name,value,low,high,q1,q3,values},i) => {
         const x = cx(i);
-        text(x, height-f*1.83, name, step*.94, .88);
+        text(x, axisY-f*1.4, name, step*.94, .88);
         notes[i].forEach((note,j) => {
             const above = baseline ? y(Math.max(0,high))-f*1.55 : y(high)-f*.5;
             text(x, above-j*f*1.1, note, step*.94, .86, {class:'annotation','font-weight':700});

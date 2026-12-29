@@ -309,14 +309,17 @@ test('軸名は左と下、任意の題名だけが上に表示される。検�
     await p.click('#addChartBtn');
     const graph = p.locator('.chart svg');
     assert.equal(await graph.getByText('場所',{exact:true}).count(),1);
-    const center = async label => {
-        const b = await graph.getByText(label,{exact:true}).boundingBox();
-        return [b.x+b.width/2,b.y+b.height/2];
-    };
-    const plot = await graph.boundingBox();
-    const [x, y] = await center('地表面温度（℃）');
+    // Compare all four rectangles in the same frame, including the rotated
+    // y label. Zooming the page can change viewport coordinates between reads.
+    const [plot,vertical,horizontal,category]=await graph.evaluate(svg=>{
+        const label=value=>[...svg.querySelectorAll('text')].find(n=>n.textContent===value);
+        return [svg,label('地表面温度（℃）'),label('場所'),label('日なた')]
+            .map(n=>n.getBoundingClientRect().toJSON());
+    });
+    const x=vertical.x+vertical.width/2, y=vertical.y+vertical.height/2;
     assert.ok(x < plot.x+plot.width*.1 && y > plot.y+plot.height*.25);
-    assert.ok((await center('場所'))[1] > plot.y+plot.height*.85);
+    assert.ok(horizontal.y+horizontal.height/2 > plot.y+plot.height*.85);
+    assert.ok(horizontal.bottom<=plot.bottom && category.bottom<horizontal.top);
     await p.fill('#chartTitle','測定結果');
     await p.fill('#xAxisLabel','測定地点');
     await p.fill('#yAxisLabel','気温（℃）');
@@ -1096,4 +1099,196 @@ test('複製のキー操作が表の個別書式を保ち、複製先の行高�
     await p.fill('#rowHeight','164');await p.press('#rowHeight','Tab');
     await p.fill('#tableData','試料,質量\n木片,55\n粘土,33');
     assert.deepEqual(await p.evaluate(()=>model.layers.filter(l=>l.type==='table').map(l=>[l.rowHeights[0],l.tableData.split(',')[0]])),[[102,'項目'],[164,'試料']]);
+});
+
+async function openReport(p) {
+    await p.click('#newBtn');
+    await p.press('[data-template=report]', 'Enter');
+}
+const pickLayer = (p, text) => p.locator('.layer-name').filter({hasText:text}).first().click();
+
+test('長い題名と複数行の見出しを枠内に収め、部分書式・所属・他の用紙を保って元に戻せる',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    const title='風向と羽根の形状が小型発電機の回転の安定性に及ぼす影響の比較と測定装置の改良';
+    await pickLayer(p,'題名');
+    await p.fill('#textContent',title);
+    const before=await p.evaluate(()=>[model.layers.slice(1),model.peer]);
+    assert.ok(await p.isVisible('#fitText'));
+    const previous=await p.inputValue('#fontSize');
+    await p.click('#fitText');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    assert.equal(await p.inputValue('#textContent'),title);
+    assert.deepEqual(await p.evaluate(()=>[model.layers.slice(1),model.peer]),before);
+    await p.click('#undoBtn');
+    assert.equal(await p.inputValue('#fontSize'),previous);
+    await p.click('#redoBtn');
+    await pickLayer(p,'目的');
+    await p.fill('#sectionHeading','Ⅱ　仮説\n回転の安定性');
+    await p.fill('#headingSize','70');
+    await format(p,'#sectionHeading',5,7);
+    assert.ok(await p.isVisible('#fitText'));
+    await p.click('#fitText');
+    await restore(p);
+    assert.ok(await p.isHidden('#overflowWarning'));
+    assert.equal(await p.textContent('.title .text-content'),title);
+    assert.equal(await p.textContent('.section-heading span'),'回転');
+});
+
+test('題名を収めてから余白を広げても末尾が折り返して所属に重ならない',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await pickLayer(p,'題名');
+    const title='紙製の風車の羽根の枚数と角度が弱い風での回転の安定性に及ぼす影響の比較';
+    await p.fill('#textContent',title);
+    await p.click('#fitText');
+    await p.click('[data-view=bulk]');
+    await p.fill('#paperMargin','26');
+    await p.press('#paperMargin','Tab');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.click('#sheet2');
+    await restore(p);
+    await p.click('#exportBtn');
+    assert.equal(await p.locator('#exportIssues button').count(),0);
+    await p.click('#cancelExport');
+    await p.click('#sheet1');
+    assert.equal(await p.textContent('.title .text-content'),title);
+});
+
+test('段をまたぐ1列への変更で最下段の本文を保ち、全幅の挿入と削除で空白を残さない',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await pickLayer(p,'分析方法');
+    await p.fill('#sectionContent','日ごとの測定値と平均を比較する。\n記録は表1に示す。');
+    await pickLayer(p,'目的');
+    await p.fill('#sectionHeading','Ⅱ　目的と仮説\n比較条件');
+    const layout=()=>p.evaluate(()=>sections(model).map(l=>[l.y,l.height,l.width,l.heading]));
+    await p.getByText('1列にする',{exact:true}).click();
+    const full=await layout();
+    assert.ok(full[1][2]>2200);
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.getByText('この下に挿入',{exact:true}).click();
+    await p.click('[data-element=custom]');
+    await p.fill('#sectionContent','条件を交互に入れ替えて測定した。');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    assert.equal(await p.evaluate(()=>sections(model.peer)[0].heading),'Ⅵ　結果');
+    const inserted=await layout();
+    await p.press('#sectionContent','Escape');
+    await pickLayer(p,'見出し');
+    p.once('dialog',d=>d.accept());
+    await p.keyboard.press('Delete');
+    assert.deepEqual(await layout(),full);
+    await p.keyboard.press('Control+z');
+    assert.deepEqual(await layout(),inserted);
+    await p.keyboard.press('Control+Shift+z');
+    assert.deepEqual(await layout(),full);
+    assert.equal(await p.evaluate(()=>sections(model.peer)[0].heading),'Ⅴ　結果');
+});
+
+test('出力と発表前チェックの両方から別の用紙の重なりを特定し、本文の下へ表とグラフをまとめて戻せる',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await p.click('#sheet2');
+    await pickLayer(p,'結果');
+    await p.fill('#sectionContent','速度の変化を示す。');
+    await p.click('#addTableBtn');
+    await p.fill('#tableData','区,変化\nA,12\nB,15');
+    await p.fill('#figureNumber','表1');
+    await p.fill('#caption','変化量');
+    await p.click('#addChartBtn');
+    await p.fill('#chartData','区,変化\nA,12\nB,15');
+    await p.fill('#figureNumber','図1');
+    await p.fill('#caption','平均');
+    await pickLayer(p,'結果');
+    await p.fill('#sectionContent','速度を測定した。\n表1に変化を示す。\n3回の平均を比較した。');
+    const positions=()=>p.evaluate(()=>model.layers.filter(l=>l.number).map(l=>l.y));
+    const before=await positions();
+    await p.click('#sheet1');
+    await p.click('#exportBtn');
+    assert.match(await p.innerText('#exportIssues'),/2枚目.*表1.*本文.*重な/);
+    await p.click('#reviewExport');
+    const issue=p.locator('#reviewIssues button').filter({hasText:/2枚目.*表1.*本文.*重な/});
+    assert.equal(await issue.count(),1);
+    await issue.click();
+    assert.ok(await p.isVisible('#fitMedia'));
+    await p.click('#fitMedia');
+    const after=await positions();
+    assert.ok(after[0]>before[0]);
+    assert.equal(after[1]-before[1],after[0]-before[0]);
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.click('#undoBtn');
+    assert.deepEqual(await positions(),before);
+    await p.click('#redoBtn');
+    await restore(p);
+    assert.deepEqual(await positions(),after);
+    await p.click('#exportBtn');
+    assert.equal(await p.locator('#exportIssues button').count(),0);
+});
+
+test('追記でグラフに重なる場合に固定を尊重し、表示しない図は検査と移動から外す',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await p.click('#sheet2');
+    await p.click('#addChartBtn');
+    await p.fill('#figureNumber','図2');
+    await p.getByText('位置を固定',{exact:true}).click();
+    await pickLayer(p,'結果');
+    await p.fill('#sectionContent','追加した測定値\n'.repeat(4));
+    assert.match(await p.innerText('#overflowWarning'),/本文.*重な/);
+    const before=await p.evaluate(()=>[historyIndex,model.layers]);
+    await p.click('#fitMedia');
+    assert.match(await p.innerText('#notification'),/固定/);
+    assert.deepEqual(await p.evaluate(()=>[historyIndex,model.layers]),before);
+    await p.locator('.layer-item').filter({has:p.locator('.layer-name:text("図2")')}).locator('.visibility-btn').last().click();
+    assert.ok(await p.isHidden('#overflowWarning'));
+});
+
+test('狭い出力画面で再編集の案内を重複させず、印刷と画像PDFの違いを示す',async t=>{
+    const p=await open(t,390);
+    await openReport(p);
+    await p.click('#exportBtn');
+    await p.selectOption('#exportFormat','pdf');
+    const text=await p.innerText('#exportModal');
+    assert.equal(text.match(/\.eposter/g)?.length,1);
+    assert.match(text,/文字.*(選択|検索)/);
+    assert.ok(await p.locator('#exportModal').evaluate(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight+1));
+});
+
+test('図の追加後に縦長から横長に差し替え、2枚目からPDFを作っても図とキャプションの寸法を保つ', async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await pickLayer(p,'研究方法');
+    const upload=async (trigger,w,h)=>{
+        const data=await p.evaluate(([w,h])=>{
+            const c=document.createElement('canvas');
+            c.width=w;c.height=h;
+            c.getContext('2d').fillRect(0,0,w,h);
+            return c.toDataURL();
+        },[w,h]);
+        const [chooser]=await Promise.all([p.waitForEvent('filechooser'),trigger.click()]);
+        await chooser.setFiles({name:'diagram.png',mimeType:'image/png',buffer:Buffer.from(data.split(',')[1],'base64')});
+        await p.waitForFunction(src=>selected?.src===src,data);
+    };
+    await upload(p.locator('#addImageBtn'),160,360);
+    await p.fill('#figureNumber','図1');
+    await p.fill('#caption','装置の比較');
+    await upload(p.getByText('画像を差し替える',{exact:true}),640,240);
+    await p.click('#sheet2');
+    await restore(p);
+    const result=await p.evaluate(async()=>{
+        // Decoding may complete before the print clone receives its load event.
+        Object.defineProperty(HTMLImageElement.prototype,'onload',{set(){}});
+        let measured;
+        window.html2canvas=async canvas=>{
+            const img=canvas.querySelector('img');
+            if(img){
+                const rect=img.getBoundingClientRect();
+                measured=[rect.width/rect.height,rect.bottom<=canvas.querySelector('.graphic-caption').getBoundingClientRect().top+1];
+            }
+            const out=document.createElement('canvas');out.width=out.height=2;return out;
+        };
+        await saveTwoPagePDF(1);
+        return measured;
+    });
+    assert.ok(Math.abs(result[0]-640/240)<.002 && result[1],JSON.stringify(result));
 });

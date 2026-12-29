@@ -381,6 +381,16 @@ function fitImage(image, layer) {
     image.style.top = (layer.height - h) / 2 + 'px';
 }
 
+// decode() can finish before onload sets the contained rectangle. The bitmap
+// renderer and editable slides use that rectangle, not CSS object-fit.
+async function prepareImages(root) {
+    await Promise.all([...root.querySelectorAll('img')].map(async image => {
+        await image.decode();
+        const box = image.parentElement;
+        if (box?.clientWidth) fitImage(image,{width:box.clientWidth,height:box.clientHeight});
+    }));
+}
+
 function renderLayer(layer, dest=paper) {
     const el = document.createElement('div');
     el.className = 'poster-element ' + layer.type;
@@ -497,12 +507,11 @@ function draw() {
     checkOverflow();
 }
 
-function tableOverlap(canvas, body) {
-    // A table can fit its own frame while hiding text in another layer.
-    // Compare the printed cells and caption with headings and occupied lines,
-    // leaving unused space in a section available for figures.
-    const box = body.closest('.table').getBoundingClientRect();
-    const bottom = Math.min(box.bottom, body.querySelector('table').getBoundingClientRect().bottom);
+// Check printed content, not the unused area below the last row of a table.
+function mediaOverlap(canvas, body) {
+    const box = body.closest('.poster-element').getBoundingClientRect();
+    const table = body.querySelector('table');
+    const bottom = table ? Math.min(box.bottom, table.getBoundingClientRect().bottom) : box.bottom;
     const intersects = r => r.width && r.height && r.top < bottom && r.bottom > box.top &&
         r.left < box.right && r.right > box.left;
     for (const heading of canvas.querySelectorAll('.section-heading')) {
@@ -520,11 +529,11 @@ function printIssues(canvas, page, sheet) {
     const issues = [];
     const fields = { heading:'見出し', content:'本文', text:'文字', tableData:'表', caption:'キャプション' };
     const layers = new Map(page.layers.map(l => [l.id, l]));
-    for (const el of canvas.querySelectorAll('[data-field], .graphic-caption, .table .graphic-body, .chart .graphic-body')) {
+    for (const el of canvas.querySelectorAll('[data-field], .graphic-caption, .graphic-body')) {
         if (!el.clientWidth) continue;
         const id = el.closest('.poster-element').dataset.layerId;
         const layer = layers.get(id);
-        let field, problem;
+        let field, problem, sectionId;
         if (el.classList.contains('chart-error')) {
             field = el.dataset.problemField || 'chartData';
             problem = el.textContent;
@@ -542,22 +551,26 @@ function printIssues(canvas, page, sheet) {
                     return point.x < -1 || point.x > width+1 || point.y < -1 || point.y > height+1;
                 }));
             });
-            if (!outside) continue;
-            const title = outside.classList.contains('chart-title');
-            field = title ? 'chartTitle' : 'chartData';
-            problem = (title ? '見出し' : 'グラフの文字') + 'が枠外です';
-        } else if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+            if (outside) {
+                const title = outside.classList.contains('chart-title');
+                field = title ? 'chartTitle' : 'chartData';
+                problem = (title ? '見出し' : 'グラフの文字') + 'が枠外です';
+            }
+        } else if (overflows(el)) {
             field = el.dataset.field || (el.matches('.graphic-caption') ? 'caption' : 'tableData');
             problem = fields[field] + 'が枠外です';
-        } else if (el.matches('.table .graphic-body')) {
-            const overlap = tableOverlap(canvas, el);
+        }
+        if (!problem && el.matches('.graphic-body')) {
+            const overlap = mediaOverlap(canvas, el);
             if (!overlap) continue;
-            const heading = overlap.closest('.section-element').querySelector('.section-heading');
-            field = 'tableData';
-            problem = '「' + heading.textContent.trim().replace(/\n/g,' ').slice(0,24) + '」の' + fields[overlap.dataset.field] + 'と重なっています';
-        } else continue;
+            const panel = layers.get(overlap.closest('.section-element').dataset.layerId);
+            field = layer.type === 'table' ? 'tableData' : layer.type === 'chart' ? 'chartData' : 'caption';
+            problem = '「' + panel.heading.trim().replace(/\n/g,' ').slice(0,24) + '」の' + fields[overlap.dataset.field] + 'と重なっています';
+            if (overlap.dataset.field === 'content' && contains(sectionBody(panel),layer)) sectionId = panel.id;
+        }
+        if (!problem) continue;
         const label = (layer.number || nameOf(layer)).trim().slice(0, 24);
-        issues.push({sheet, id, field, label, problem});
+        issues.push({sheet, id, field, label, problem, sectionId});
     }
     return issues;
 }
@@ -577,8 +590,10 @@ function editIssue(issue) {
     input.scrollIntoView({block:'center'});
 }
 
+let visibleIssues = [];
 function checkOverflow() {
     const issues = printIssues(paper, model, model.pageIndex || 0);
+    visibleIssues = issues;
     const warning = $('overflowWarning');
     warning.hidden = !issues.length;
     warning.textContent = issues.length === 1 ? issues[0].problem : issues.length + 'か所を確認';
@@ -589,11 +604,64 @@ function checkOverflow() {
     updateFitButton();
 }
 
+function overflows(el) {
+    return el.clientWidth && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+}
+
 function updateFitButton() {
+    const fitText = $('fitText');
+    if (fitText) fitText.hidden = !overflows(layerElement(selected).querySelector('.section-heading, .text-content'));
+    const media = $('fitMedia');
+    if (media) media.hidden = !visibleIssues.some(i=>i.sectionId && (i.id===selected.id || i.sectionId===selected.id));
     const button = $('fitContent');
     if (!button) return;
     const body = layerElement(selected).querySelector('.section-content');
     button.hidden = !body.clientHeight || body.scrollHeight <= body.clientHeight + 1;
+}
+
+// Measure on demand with the actual font, wrapping, and emphasis. Keep the
+// original size during typing and record the chosen change as one undo step.
+function fitTextSize(layer) {
+    const heading = layer.type === 'section';
+    const key = heading ? 'heading' : 'text';
+    const sizeKey = heading ? 'headingSize' : 'fontSize';
+    const probe = document.createElement('div');
+    probe.style.visibility = 'hidden';
+    paper.append(probe);
+    let best;
+    try {
+        let low = 6, high = layer[sizeKey]-1;
+        while (low <= high) {
+            const size = Math.floor((low+high)/2);
+            const candidate = {...layer, [sizeKey]:size};
+            if (layer.rich?.[key]) {
+                const runs = layer.rich[key].map(r => r.size
+                    ? {...r,size:Math.max(6,Math.round(r.size*size/layer[sizeKey]))} : r);
+                candidate.rich = {...layer.rich,[key]:runs};
+            }
+            probe.replaceChildren();
+            const el = /** @type {HTMLElement} */ (renderLayer(candidate,probe).querySelector('[data-field="'+key+'"]'));
+            // Keep the title clear of the affiliation. Allow one glyph of
+            // horizontal slack for margin edits or differences in font metrics.
+            if (layer.banner) {
+                el.style.height = '60%';
+                el.style.width = 'calc(100% - 1em)';
+            }
+            if (overflows(el)) high = size-1;
+            else {
+                best = candidate;
+                low = size+1;
+            }
+        }
+    } finally {
+        probe.remove();
+    }
+    if (!best) return notify('文字が収まりません。改行を減らすか、文章を短くしてください。');
+    Object.assign(layer,best);
+    renderLayer(layer);
+    renderProperties();
+    commit();
+    notify('文字サイズを'+layer[sizeKey]+' ptに調整しました。');
 }
 
 // A fit can shorten the last section or move its figures. Reject the whole
@@ -627,9 +695,29 @@ function fitSectionContent(layer) {
     if (changed) notify('本文に合わせて高さを広げました。「戻す」で元の配置に戻せます。');
 }
 
-function clippedFields(canvas) {
-    return [...canvas.querySelectorAll('[data-field], table, .graphic-caption, .chart-error')].map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
-        el.clientWidth && (el.classList.contains('chart-error') || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+// Move the media group together so a corrected overlap doesn't hide the
+// next chart. Never commit a partial move or move a fixed item.
+function fitSectionMedia(layer) {
+    const issue = visibleIssues.find(i => i.sectionId && (i.id===layer.id || i.sectionId===layer.id));
+    if (!issue) return;
+    const section = model.layers.find(l=>l.id === issue.sectionId);
+    const body = layerElement(section).querySelector('.section-content');
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    const bottom = Math.ceil((range.getBoundingClientRect().bottom-paper.getBoundingClientRect().top)/zoom + body.scrollTop) + 12;
+    const changed = editBlock(next=>{
+        const panel = next.layers.find(l=>l.id===section.id);
+        const figures = blockFigures(next,panel).filter(l=>l.visible);
+        if (figures.some(l=>l.locked)) throw Error('図表の位置固定を解除してください。');
+        const box = blockBounds(figures.map(layerBounds));
+        const shift = bottom - box.y;
+        if (shift <= 0) throw Error('図表の位置を確認してください。');
+        const height = Math.ceil(bottom + box.height + 4 - panel.y);
+        if (height > panel.height) changeHeight(next,panel,height);
+        for (const item of figures) item.y += Math.ceil(shift);
+        verifyFit(next,issue.id);
+    }, layer.id);
+    if (changed) notify('本文の下に図表を移動しました。');
 }
 
 // Use the opposite edge when the control would disappear off the sheet.
@@ -900,6 +988,9 @@ function renderProperties() {
         parent.append(label);
         return input;
     }
+    if (layer.type === 'section' || (['table','image','chart'].includes(layer.type) && !layer.badge)) {
+        action('図表を本文の下に移動', () => fitSectionMedia(layer)).id = 'fitMedia';
+    }
     if (layer.type === 'image') {
         action(layer.src ? '画像を差し替える' : 'ロゴの画像を選ぶ', () => imagePicker(layer));
     } else if (layer.type === 'table') {
@@ -921,11 +1012,11 @@ function renderProperties() {
         action('この上に挿入',()=>openInsert(layer,true));
         action('一括設定',()=>showPanel('bulk'));
         field('heading', '見出し', 'textarea', 'sectionHeading');
+        action('見出しの文字を枠に合わせる', () => fitTextSize(layer)).id = 'fitText';
         field('content', '本文', 'textarea', 'sectionContent');
         if (!layer.locked) {
             const fitButton = action('本文に合わせて高さを広げる', () => fitSectionContent(layer));
             fitButton.id = 'fitContent';
-            updateFitButton();
         }
         const fonts = group();
         field('headingSize', '見出しサイズ', 'number', 'headingSize', fonts);
@@ -998,7 +1089,8 @@ function renderProperties() {
         field('color','グラフの色','color','chartColor');
         field('fontSize','文字サイズ','number');
     } else {
-        field('text', '内容', 'textarea', 'textContent');
+        field('text', layer.type === 'title' ? '研究の題名' : layer.type === 'affiliation' ? '発表者・所属' : '内容', 'textarea', 'textContent');
+        action('文字サイズを枠に合わせる', () => fitTextSize(layer)).id = 'fitText';
         field('fontFamily', '書体', 'select', 'fontFamily', host, {
             'Noto Sans JP': 'Noto Sans JP', 'BIZ UDPGothic': 'BIZ UDPゴシック', Inter: 'Inter', serif: '明朝', monospace: '等幅'
         });
@@ -1048,6 +1140,7 @@ function renderProperties() {
     }, tools);
     action('選択を解除', () => select(null));
     action('削除', () => deleteLayer(layer));
+    updateFitButton();
 }
 
 function syncGeometry() {
@@ -1408,6 +1501,7 @@ function exportSettings() {
         canva: 'ダウンロードした .pptx をCanvaにアップロードしてください。表やグラフは文字と図形に分かれます。フォントや配置が変わる場合があります。'
     };
     $('exportQuality').disabled = !!tips[format];
+    $('qualityLabel').hidden = !!tips[format];
     if (tips[format]) {
         $('exportSize').textContent = tips[format];
         return 1;
@@ -1481,13 +1575,13 @@ async function exportPoster() {
             throw Error('出力機能を読み込めません。通信環境を確認するか「印刷」を使ってください。');
         }
         await document.fonts.ready;
-        await Promise.all([...paper.querySelectorAll('img')].map(img => img.decode()));
         const { width, height } = model.canvas;
         if(format==='pdf' && model.peer) {
             await saveTwoPagePDF(exportSettings());
             exportDialog.close();
             return;
         }
+        await prepareImages(paper);
         const canvas = await html2canvas(paper, {
             scale: exportSettings(), width, height, logging: false, backgroundColor: null,
             onclone(doc) {

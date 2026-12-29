@@ -18,7 +18,14 @@ function bandAt(project, anchor) {
     const list = sections(project);
     const frame = blockBounds(list);
     const full = item => item.width >= frame.width-3;
-    if (full(anchor)) return { frame, list:[anchor], full:true };
+    if (full(anchor)) {
+        // Consecutive full-width rows share one stack. Removing a row returns
+        // its space to the remaining rows, without resizing either column band.
+        const columns=list.filter(l=>!full(l));
+        const top=Math.max(0,...columns.filter(l=>l.y<anchor.y).map(l=>l.y+l.height));
+        const bottom=Math.min(project.canvas.height,...columns.filter(l=>l.y>anchor.y).map(l=>l.y));
+        return {frame,full:true,list:list.filter(l=>full(l)&&l.y>=top&&l.y+l.height<=bottom)};
+    }
     const top = Math.max(0, ...list.filter(l=>full(l)&&l.y<anchor.y).map(l=>l.y+l.height));
     const bottom = Math.min(project.canvas.height, ...list.filter(l=>full(l)&&l.y>anchor.y).map(l=>l.y));
     return {frame, list:list.filter(l=>l.y>=top&&l.y+l.height<=bottom)};
@@ -34,9 +41,25 @@ function columnsOf(items) {
     return groups;
 }
 
-function fitStack(project, stack, top, end, gap, plan) {
+// Measure only on explicit layout operations. A wrapped paragraph (including
+// inline sizes and padding) needs more room than the manual resize minimum.
+function stackMinimum(project, item, width=item.width) {
+    const minimum=minBlock(project,item);
+    const heading=item.summary?0:Math.ceil(item.headingHeight);
+    if (!item.content) return minimum;
+    const body=layerElement(item)?.querySelector('.section-content');
+    if(!body?.clientWidth) return minimum;
+    const copy=/** @type {HTMLElement} */ (body.cloneNode(true));
+    Object.assign(copy.style,{visibility:'hidden',bottom:'auto',width:width+'px'});
+    body.parentElement.append(copy);
+    const height=copy.offsetHeight;
+    copy.remove();
+    return Math.max(minimum,heading+height+2);
+}
+
+function fitStack(project, stack, top, end, gap, plan, minimum=l=>stackMinimum(project,l)) {
     if (!stack.length) return;
-    const minima = stack.map(item=>minBlock(project,item));
+    const minima = stack.map(minimum);
     const spare = end-top-(stack.length-1)*gap-minima.reduce((a,b)=>a+b,0);
     if (spare<0) throw Error('この段に空きが足りません。間隔を小さくするか、図表を縮めてください。');
     const weights = stack.map((l,i)=>Math.max(1,l.height-minima[i]));
@@ -60,16 +83,22 @@ function fullRow(project, anchor) {
     const others=group.filter(l=>l!==anchor);
     const before=columnsOf(others.filter(l=>l.y+l.height/2<anchor.y));
     const after=columnsOf(others.filter(l=>l.y+l.height/2>=anchor.y));
-    const space = cols => Math.max(0,...cols.map(col=>col.reduce((sum,l)=>sum+minBlock(project,l)+gap,0)));
-    const maxHeight=bounds.height-space(before)-space(after);
-    if (maxHeight<minBlock(project,anchor)) throw Error('図表や本文が収まりません。間隔を小さくしてから変更してください。');
-    const height=Math.min(anchor.height,maxHeight);
+    const heights=new Map(others.map(l=>[l,stackMinimum(project,l)]));
+    const minimum=l=>heights.get(l);
+    const space = cols => Math.max(0,...cols.map(col=>col.reduce((sum,l)=>sum+minimum(l)+gap,0)));
+    const above=space(before), below=space(after);
+    const maxHeight=bounds.height-above-below;
+    const required=stackMinimum(project,anchor,band.frame.width);
+    if (maxHeight<required) throw Error('図表や本文が収まりません。間隔を小さくしてから変更してください。');
+    const height=bound(anchor.height,required,maxHeight);
     const end=bounds.y+bounds.height;
+    const weight=cols=>Math.max(0,...cols.map(col=>col.reduce((n,l)=>n+l.height,0)));
     const y=!before.length ? bounds.y : !after.length ? end-height :
-        bound(anchor.y,bounds.y+space(before),end-space(after)-height);
+        bound(bounds.y+Math.round((bounds.height-height)*weight(before)/(weight(before)+weight(after))),
+            bounds.y+above,end-below-height);
     const plan=new Map([[anchor,{x:band.frame.x,width:band.frame.width,y,height}]]);
-    for(const col of before) fitStack(project,col,bounds.y,y-gap,gap,plan);
-    for(const col of after) fitStack(project,col,y+height+gap,end,gap,plan);
+    for(const col of before) fitStack(project,col,bounds.y,y-gap,gap,plan,minimum);
+    for(const col of after) fitStack(project,col,y+height+gap,end,gap,plan,minimum);
     applyBlockPlan(project,plan);
     anchor.tabWidth=anchor.width;
 }
@@ -103,14 +132,15 @@ function insertSection(project,anchor,before,title) {
     if (/^[Ⅰ-Ⅻ][．　]/.test(anchor.heading) && !/謝辞|参考文献/.test(title)) {
         newBlock.heading='Ⅰ'+anchor.heading[1]+title;
     }
-    const gap=localGap(stack);
+    const gap=stack.length===1 ? project.settings.layout.autoDistance ?? 18 : localGap(stack);
     const first=stack[0], last=stack.at(-1);
     const plan=new Map();
     const end=last.y+last.height;
     stack.splice(stack.indexOf(anchor)+(before?0:1),0,newBlock);
     // An insertion has no figures yet; measure it outside the existing paper.
     newBlock.y=-10000;
-    fitStack(project,stack,first.y,end,gap,plan);
+    fitStack(project,stack,first.y,end,gap,plan,item=>item===newBlock
+        ? Math.ceil(item.headingHeight+item.fontSize*2.55) : stackMinimum(project,item));
     applyBlockPlan(project,plan);
     const item=addLayer(project,newBlock);
     project.layers.pop();

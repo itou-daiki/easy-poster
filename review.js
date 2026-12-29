@@ -20,16 +20,15 @@ function inspectPoster() {
         const canvases=host.querySelectorAll('.canvas');
         sheets().forEach((page,index)=>{
             const canvas=canvases[index];
-            printWarnings.push(...printIssues(canvas,page,index));
+            const warnings=printIssues(canvas,page,index);
+            printWarnings.push(...warnings);
             if(!canvas.children.length)empty.push(index);
-            const clips=new Set(clippedFields(canvas).map(el=>el.closest('.poster-element').dataset.layerId));
             for(const l of page.layers) {
                 if(!l.visible || l.badge)continue;
-                const messages=[];
+                const problems=warnings.filter(w=>w.id===l.id);
+                const messages=problems.map(w=>w.problem);
                 const node=canvas.querySelector('[data-layer-id="'+l.id+'"]');
                 const error=node.querySelector('.chart-error');
-                if(error)messages.push(error.textContent);
-                else if(clips.has(l.id))messages.push('文字や表が枠からはみ出しています。');
                 const r=layerBounds(l);
                 if(r.x<-.01 || r.y<-.01 || r.x+r.width>page.canvas.width+.01 || r.y+r.height>page.canvas.height+.01)
                     messages.push('用紙からはみ出しています。');
@@ -68,7 +67,8 @@ function inspectPoster() {
                         questions.add('比較した群、検定方法、p値や記号の意味を示し、差の大きさも説明しましたか。');
                     }
                 }
-                if(messages.length)issues.push({index,id:l.id,title:l.heading||l.name||labels[l.type],messages,blocking:!!error});
+                if(messages.length)issues.push({index,id:l.id,title:l.number?.trim()||l.heading||l.name||labels[l.type],
+                    messages,blocking:!!error,problem:problems[0]});
             }
         });
     } finally {
@@ -78,10 +78,12 @@ function inspectPoster() {
     questions.add('研究の問いに答えていますか。観察した結果と、そこから考えたことを分けましたか。');
     questions.add('引用した資料や画像の出典を記し、公開できない個人情報を除きましたか。');
     questions.add('離れて見ても読めますか。色だけに頼らず区別でき、図表と文字が重なっていませんか。');
-    return {printIssues:printWarnings,issues:issues.sort((a,b)=>Number(b.blocking)-Number(a.blocking)),questions,empty};
+    const priority=issue=>issue.blocking?2:issue.problem?1:0;
+    return {printIssues:printWarnings,issues:issues.sort((a,b)=>priority(b)-priority(a)),questions,empty};
 }
 
 function showPreflight() {
+    $('notification').hidden=true;
     const {issues,questions,empty}=inspectPoster();
     const dialog=$('preflightDialog');
     const blank=empty.map(i=>(i+1)+'枚目は空白です。').join('');
@@ -93,6 +95,7 @@ function showPreflight() {
         button.classList.toggle('blocking',issue.blocking);
         button.onclick=()=>{
             dialog.close();
+            if(issue.problem)return editIssue(issue.problem);
             if(preview)togglePreview();
             if(document.body.classList.contains('focus'))toggleFocus();
             changeSheet(issue.index);
@@ -119,9 +122,7 @@ function updateExportReview({issues,empty}) {
     $('printBtn').disabled=failed.length>0;
     if(failed.length)warnings.push((failed[0].index+1)+'枚目のグラフを表示できません。「発表前チェック」から修正してください。');
     if(empty.some(included))warnings.push('空白の用紙を出力します。');
-    if(issues.some(issue=>included(issue.index) && issue.messages.some(s=>s.includes('はみ出し'))))
-        warnings.push('枠外の部分は出力されません。文字サイズや枠の高さを確認してください。');
-    if($('exportIssues').childElementCount)warnings.push('指摘を選ぶと該当する箇所を編集できます。');
+    if($('exportIssues').childElementCount)warnings.push('印刷前に確認してください。指摘を選ぶと編集に戻れます。');
     if(!$('sizeError').hidden)warnings.push('用紙サイズは変更前の寸法です。');
     $('exportWarning').textContent=warnings.join(' ');
     $('reviewExport').textContent=issues.length?'発表前チェック（'+issues.length+'件）':'発表前チェック';

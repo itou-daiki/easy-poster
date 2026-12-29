@@ -217,7 +217,7 @@ details p { font-size: 13px; }
 .empty-badge { display: grid; place-items: center; color: #fff; font-weight: bold; font-size: 21px; border: 2px dashed #ffffffaa; border-radius: 50%; cursor: pointer; }
 .text-content { height: 100%; padding: .2em; }
 .banner { border-radius: 14px; }
-.banner .text-content { height: 64%; padding: .55em 2em 0 3em; }
+.banner .text-content { height: 64%; padding: .55em 2em 0 3em; text-wrap-style: balance; }
 .section-heading {
     display: flex;
     align-items: center;
@@ -285,7 +285,13 @@ dialog::backdrop { background: #0a192d88; }
 dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .modal-actions { justify-content: end; margin-top: 14px; }
 #exportModal { width: min(540px, 94%); max-height: 92dvh; overflow: auto; }
-#exportModal p { font-size: 14px; }
+#exportModal p { font-size: 14px; margin: 8px 0; }
+#printBtn { width: 100%; min-height: 44px; margin-top: 12px; }
+#printHint, #exportSize { color: var(--muted); }
+#exportModal .export-options { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
+.export-options label { min-width: 0; }
+.export-options label:only-child, .export-options:has([hidden]) label:first-child { grid-column: 1 / -1; }
+#fitMedia, #fitText, #fitContent { width: 100%; background: var(--tint); border-color: var(--blue); }
 #exportTitle { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
 #exportPaper { font-size: 14px; font-weight: 500; color: var(--muted); }
 #exportWarning:empty { display: none; }
@@ -298,7 +304,7 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 #exportIssues button + button { border-top: 1px solid var(--line); }
 #exportIssues button::after { content: '›'; font-size: 20px; line-height: 1; }
 #exportIssues button:focus-visible { outline-offset: -3px; }
-#exportSize { margin: 4px 0 14px; font-variant-numeric: tabular-nums; }
+#exportSize { font-variant-numeric: tabular-nums; }
 #exportModal .modal-actions button { font-size: 14px; min-height: 42px; padding-inline: 10px; }
 @media (max-width: 540px) {
     #exportModal { padding: 16px; }

@@ -15,7 +15,7 @@ async function editablePresentation(format) {
     try {
         buildPrintedPages();
         host.classList.add('render-export');
-        await Promise.all([...host.querySelectorAll('img')].map(img=>img.decode()));
+        await prepareImages(host);
         await document.fonts.ready;
         const canvases = host.querySelectorAll('.canvas');
         pages.forEach((page,index) => {

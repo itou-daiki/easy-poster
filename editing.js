@@ -414,7 +414,7 @@ async function saveTwoPagePDF(factor){
         const mm=paperMillimeters(model);
         const pdf=new window.jspdf.jsPDF({orientation:model.settings.layout.orientation,unit:'mm',format:mm});
         for(const [i,canvas] of [...host.querySelectorAll('.canvas')].entries()){
-            await Promise.all([...canvas.querySelectorAll('img')].map(img=>img.decode()));
+            await prepareImages(canvas);
             const bitmap=await html2canvas(canvas,{scale:factor,width:model.canvas.width,height:model.canvas.height,logging:false,
                 onclone(doc,el){el.style.setProperty('transform','none','important');el.querySelectorAll('.edit-handle,.empty-badge').forEach(e=>e.remove());}});
             if(i)pdf.addPage(mm,model.settings.layout.orientation);

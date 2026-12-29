@@ -299,9 +299,10 @@
         <button id="reviewExport">発表前チェック</button>
         <p id="exportWarning" role="status"></p>
         <div id="exportIssues"></div>
-        <p>easyPosterで再編集するには「作品を保存」で .eposter ファイルを残してください。</p>
-        <p>ほかのアプリで編集する場合は、形式からPowerPointまたはCanvaを選びます。</p>
-        <label for="exportFormat">形式</label>
+        <button id="printBtn" aria-describedby="printHint">印刷・PDF保存</button>
+        <p id="printHint">文字を選択できるPDFは、印刷画面で保存します。</p>
+        <div class="pair export-options">
+        <label>ダウンロード形式
         <select id="exportFormat">
             <option value="png">PNG</option>
             <option value="jpg">JPEG</option>
@@ -309,14 +310,15 @@
             <option value="svg">SVG（ベクター）</option>
             <option value="pptx">PowerPoint（編集用 .pptx）</option>
             <option value="canva">Canva（取り込み用 .pptx）</option>
-        </select>
-        <label for="exportQuality">解像度</label>
+        </select></label>
+        <label id="qualityLabel">解像度
         <select id="exportQuality"><option value="low">標準</option><option value="medium" selected>高精細</option><option value="high">印刷用</option></select>
-        <p id="exportSize"></p>
-        <p>後から直すには「作品を保存」で .eposter ファイルを残してください。</p>
+        </label>
+        </div>
+        <p id="exportSize" aria-live="polite"></p>
+        <p>再編集用の .eposter は「作品を保存」から。</p>
         <div class="modal-actions">
             <button id="cancelExport">戻る</button>
-            <button id="printBtn">印刷・PDF保存</button>
             <button class="btn-primary" id="confirmExport">ダウンロード</button>
         </div>
     </dialog>
