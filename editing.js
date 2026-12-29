@@ -30,8 +30,10 @@ function tableEdge(e,l){
 }
 function fitTable(layer,mode,index) {
     const table=layerElement(layer).querySelector('table');
-    if(!table?.rows.length)return;
+    if(!table?.offsetWidth || !table.rows.length)return;
+    if(layer.locked)return notify('表の位置固定を解除してください。');
     const rows=[...table.rows];
+    let widths=layer.colWidths;
     if(mode!=='row'){
         const count=Math.max(...rows.map(r=>r.cells.length));
         const ctx=document.createElement('canvas').getContext('2d');
@@ -43,20 +45,50 @@ function fitTable(layer,mode,index) {
             current[c.cellIndex]=c.offsetWidth;
         }
         const total=desired.reduce((a,b)=>a+b,0);
-        if(mode==='all'||count===1)layer.colWidths=desired.map(n=>100*n/total);
+        if(mode==='all'||count===1)widths=desired.map(n=>100*n/total);
         else{
             const rest=current.reduce((a,b,i)=>i===index?a:a+b,0)||1;
             const chosen=bound(desired[index]*100/layer.width,5,Math.max(5,100-5*(count-1)));
-            layer.colWidths=current.map((n,i)=>i===index?chosen:(100-chosen)*n/rest);
+            widths=current.map((n,i)=>i===index?chosen:(100-chosen)*n/rest);
         }
     }
-    layer.rowHeights=mode==='row'?rows.map((row,i)=>i===index?0:row.offsetHeight):[];
-    const el=renderLayer(layer), updated=el.querySelector('table');
-    const caption=el.querySelector('.graphic-caption')?.offsetHeight||0;
-    layer.height=Math.min(model.canvas.height-layer.y,Math.max(10,updated.offsetHeight+caption+2));
-    constrain(layer,model.canvas);
-    renderLayer(layer);syncGeometry();commit();
-    notify(mode==='col'?'列幅を内容に合わせました。':'内容に合わせて高さを調整しました。');
+    const changed=editBlock(next=>{
+        const item=next.layers.find(l=>l.id===layer.id);
+        item.colWidths=widths;
+        item.rowHeights=mode==='row'?rows.map((row,i)=>i===index?0:row.offsetHeight):[];
+        const height=measuredTableHeight(item);
+        const bottom=item.y+height;
+        const margin=Math.round((next.settings.layout.margin||0)*72/25.4);
+        if(bottom>next.canvas.height-margin)
+            throw Error('表が用紙に収まりません。文字サイズを下げるか、行数を減らしてください。');
+        // The top edge also identifies the section in older files where a
+        // previous fit already pushed the bottom across the next heading.
+        const panel=sections(next).find(p=>p.visible && !p.summary &&
+            item.x>=p.x && item.x+item.width<=p.x+p.width &&
+            item.y>=p.y+p.headingHeight && item.y<p.y+p.height);
+        if(panel && bottom>panel.y+panel.height)
+            changeHeight(next,panel,Math.ceil(bottom-panel.y)+4);
+        const obstacle=next.layers.find(l=>l.visible && l.type!=='section' && l!==item &&
+            l.x<item.x+item.width && l.x+l.width>item.x && l.y>=item.y+item.height && l.y<bottom);
+        if(obstacle)throw Error('表が「'+nameOf(obstacle)+'」に重なります。位置か文字サイズを調整してください。');
+        item.height=height;
+        verifyFit(next,item.id);
+    },layer.id);
+    if(changed)notify(mode==='col'?'列幅を内容に合わせました。':'内容に合わせて高さを調整しました。');
+}
+
+function measuredTableHeight(item) {
+    // Measure wrapped cells with the proposed widths and the paper's styles.
+    const probe=document.createElement('div');
+    probe.style.visibility='hidden';
+    paper.append(probe);
+    try {
+        const el=renderLayer(item,probe);
+        const caption=el.querySelector('.graphic-caption')?.offsetHeight||0;
+        return Math.max(10,el.querySelector('table').offsetHeight+caption+2);
+    } finally {
+        probe.remove();
+    }
 }
 
 let rangeEdit=null;
@@ -86,17 +118,42 @@ function richField(el,l,key,start=0,value=l[key]||'') {
         el.append(wrap);
     }
 }
+// A paste from a spreadsheet can append columns to every row at once.
+// Only map by row when the original cells are still there, in the same order.
+function extendedTableRuns(old, value, runs) {
+    const before=tableRows(old), after=tableRows(value);
+    if(after.length<before.length || after[0].length<=before[0].length) return;
+    const result=[];
+    let start=0, shift=0, index=0;
+    for(const [row, cells] of before.entries()){
+        if(cells.some((cell,col)=>cell!==after[row][col])) return;
+        const end=start+cells.join(',').length;
+        while(index<runs.length && runs[index].from<end){
+            const r=runs[index];
+            const from=Math.max(start,r.from), to=Math.min(end,r.to);
+            if(from<to) result.push({...r,from:from+shift,to:to+shift});
+            if(r.to>end) break;
+            index++;
+        }
+        shift+=after[row].join(',').length-(end-start);
+        start=end+1;
+    }
+    return result;
+}
 function editText(layer,key,value){
     const old=layer[key]||'';
     if(old===value)return;
     let i=0, j=0;
     while(i<old.length && old[i]===value[i])i++;
     while(j<old.length-i && j<value.length-i && old[old.length-1-j]===value[value.length-1-j])j++;
-    if (layer.rich?.[key]) {
+    const previous=layer.rich?.[key];
+    const extended=key==='tableData' && previous?.length && extendedTableRuns(old,value,previous);
+    if (extended) layer.rich={...layer.rich,[key]:extended};
+    else if (previous) {
         const end = old.length - j, offset = value.length - old.length;
         /** @type {Array<{from:number, to:number}>} */
         const runs = [];
-        for (const run of layer.rich[key]) {
+        for (const run of previous) {
             // Only a single style covering the entire replacement can carry over.
             if (run.to <= i) runs.push(run);
             else if (run.from >= end) runs.push({...run, from:run.from + offset, to:run.to + offset});

@@ -144,6 +144,7 @@ p { margin: 0 0 12px; color: var(--muted); }
     font-size: 14px;
 }
 .inspector textarea { min-height: 104px; resize: vertical; line-height: 1.6; }
+#sectionHeading { min-height: calc(3.2em + 18px); }
 #sectionContent, #tableData { min-height: 150px; }
 .inspector label.swatch { display: flex; justify-content: space-between; align-items: center; }
 .inspector label input[type=color] { width: 72px; padding: 2px; }

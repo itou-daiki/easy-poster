@@ -418,6 +418,25 @@ function draw() {
     checkOverflow();
 }
 
+function tableOverlap(canvas, body) {
+    // A table can fit its own frame while hiding text in another layer.
+    // Compare the printed cells and caption with headings and occupied lines,
+    // leaving unused space in a section available for figures.
+    const box = body.closest('.table').getBoundingClientRect();
+    const bottom = Math.min(box.bottom, body.querySelector('table').getBoundingClientRect().bottom);
+    const intersects = r => r.width && r.height && r.top < bottom && r.bottom > box.top &&
+        r.left < box.right && r.right > box.left;
+    for (const heading of canvas.querySelectorAll('.section-heading')) {
+        if (intersects(heading.getBoundingClientRect())) return heading;
+    }
+    const range = document.createRange();
+    for (const content of canvas.querySelectorAll('.section-content')) {
+        if (!content.textContent || !intersects(content.getBoundingClientRect())) continue;
+        range.selectNodeContents(content);
+        if ([...range.getClientRects()].some(intersects)) return content;
+    }
+}
+
 function printIssues(canvas, page, sheet) {
     const issues = [];
     const fields = { heading:'見出し', content:'本文', text:'文字', tableData:'表', caption:'キャプション' };
@@ -441,11 +460,16 @@ function printIssues(canvas, page, sheet) {
             const title = outside === svg.querySelector('text') && layer.chartTitle;
             field = title ? 'chartTitle' : 'chartData';
             problem = (title ? '見出し' : 'グラフの文字') + 'が枠外です';
-        } else {
-            if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) continue;
+        } else if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
             field = el.dataset.field || (el.matches('.graphic-caption') ? 'caption' : 'tableData');
             problem = fields[field] + 'が枠外です';
-        }
+        } else if (el.matches('.table .graphic-body')) {
+            const overlap = tableOverlap(canvas, el);
+            if (!overlap) continue;
+            const heading = overlap.closest('.section-element').querySelector('.section-heading');
+            field = 'tableData';
+            problem = '「' + heading.textContent.trim().replace(/\n/g,' ').slice(0,24) + '」の' + fields[overlap.dataset.field] + 'と重なっています';
+        } else continue;
         const label = (layer.number || nameOf(layer)).trim().slice(0, 24);
         issues.push({sheet, id, field, label, problem});
     }
@@ -483,6 +507,20 @@ function updateFitButton() {
     button.hidden = !body.clientHeight || body.scrollHeight <= body.clientHeight + 1;
 }
 
+// A fit can shorten the last section or move its figures. Reject the whole
+// change if it trades one clipping or overlap for another.
+function verifyFit(next, id = null) {
+    const previous = printIssues(paper, model, 0);
+    for (const issue of measurePrintIssues([next])) {
+        if (issue.id !== id && previous.some(p => p.id === issue.id &&
+            p.field === issue.field && p.problem === issue.problem)) continue;
+        if (!id) throw Error('「' + issue.label + '」' + issue.problem + '。間隔を小さくしてください。');
+        if (issue.field === 'content')
+            throw Error('「' + issue.label + '」の本文が収まりません。文章か文字サイズを調整してください。');
+        throw Error('「' + issue.label + '」' + issue.problem + '。位置か文字サイズを調整してください。');
+    }
+}
+
 function fitSectionContent(layer) {
     const body = layerElement(layer).querySelector('.section-content');
     const extra = body.scrollHeight - body.clientHeight;
@@ -492,18 +530,10 @@ function fitSectionContent(layer) {
         notify('用紙の下端に収まりません。本文を短くするか、本文サイズを下げてください。');
         return;
     }
-    const previous = printIssues(paper, model, 0);
     const changed = editBlock(next => {
         const anchor = next.layers.find(l => l.id === layer.id);
         changeHeight(next, anchor, anchor.height + extra);
-        // Growing one panel can shorten the last one. Check the resulting text
-        // before committing so the shortcut cannot transfer clipping elsewhere.
-        for (const issue of measurePrintIssues([next])) {
-            if (issue.field !== 'content') continue;
-            if (issue.id === layer.id || !previous.some(p => p.id === issue.id && p.field === issue.field)) {
-                throw Error('「' + issue.label + '」の本文が収まりません。文章か文字サイズを調整してください。');
-            }
-        }
+        verifyFit(next, layer.id);
     }, layer.id);
     if (changed) notify('本文に合わせて高さを広げました。「戻す」で元の配置に戻せます。');
 }
@@ -665,7 +695,7 @@ function renderProperties() {
         action('この下に挿入',()=>openInsert(layer),row);
         action('この上に挿入',()=>openInsert(layer,true));
         action('一括設定',()=>showPanel('bulk'));
-        field('heading', '見出し', 'text', 'sectionHeading');
+        field('heading', '見出し', 'textarea', 'sectionHeading');
         field('content', '本文', 'textarea', 'sectionContent');
         if (!layer.locked) {
             const fitButton = action('本文に合わせて高さを広げる', () => fitSectionContent(layer));

@@ -398,3 +398,153 @@ test('高さの自動調整で最下段の本文が新たに欠ける場合は�
     assert.equal(await p.locator('.section-content').first().textContent(), '');
     assert.equal(await p.locator('.section-content').nth(3).textContent(), plan);
 });
+
+async function resultsSheet(p) {
+    await p.click('#finalTemplates');
+    await p.click('[data-template=final2]');
+    await p.locator('.layer-name').filter({hasText:'研究方法'}).click();
+    await p.fill('#sectionContent', '測定値は2枚目の表2に示す。');
+    await p.click('#sheet2');
+    await p.locator('.layer-name').filter({hasText:'考察'}).click();
+    await p.fill('#sectionContent', '表2の最終日は東側の方が高い。');
+    await p.locator('.layer-name').filter({hasText:'結果'}).click();
+    await p.fill('#sectionContent', '東西の苗の高さを比べた。');
+}
+
+const growthTable = (days, extra) => ['日数,西,南' + (extra ? ',東' : ''),
+    ...Array.from({length:days}, (_,i) => [i+1, 20+i, 30+i, 60+i].slice(0,extra?4:3).join(','))
+].join('\n');
+const fitTableButton = p => p.getByText('表全体を内容に合わせる', {exact:true});
+
+test('2枚目の見出しで改行後に部分書式を設定し、復元後も2行目を編集できる', async t => {
+    const p = await open(t);
+    await resultsSheet(p);
+    const heading = 'Ⅴ　結果\n苗の高さ';
+    await p.fill('#sectionHeading', heading);
+    assert.equal(await p.inputValue('#sectionHeading'), heading);
+    await format(p, '#sectionHeading', heading.length-2, heading.length);
+    await p.click('#sheet1');
+    await restore(p);
+    await p.click('#sheet2');
+    await p.locator('.layer-name').filter({hasText:'苗の高さ'}).click();
+    assert.equal(await p.inputValue('#sectionHeading'), heading);
+    await p.fill('#sectionHeading', 'Ⅴ　結果\n東西の苗の高さ');
+    assert.equal(await p.locator('.section-heading span').innerText(), '高さ');
+    assert.ok(await p.isHidden('#overflowWarning'));
+});
+
+test('表に行と列を貼り足しても既存のセルの強調は移らず、追加列には付かない', async t => {
+    const p = await open(t);
+    await p.click('#addTableBtn');
+    for (const separator of [',','\t']) {
+        const initial = growthTable(8,false).replaceAll(',',separator);
+        await p.fill('#tableData', initial);
+        const i = initial.indexOf('34');
+        await format(p, '#tableData', i, i+2);
+        await p.fill('#tableData', growthTable(12,true).replaceAll(',',separator));
+        assert.deepEqual(await p.locator('table span').allTextContents(), ['34']);
+        assert.equal(await p.locator('tr').nth(5).locator('td').nth(2).locator('span').count(), 1);
+        await p.fill('#tableData', '');
+    }
+});
+
+test('長い表に合わせて結果欄と考察が一緒に動き、間隔調整・復元後の印刷でも重ならない', async t => {
+    const p = await open(t);
+    await resultsSheet(p);
+    await p.click('#addTableBtn');
+    await p.fill('#figureNumber','表2');
+    await p.fill('#caption','苗の高さ（mm）');
+    await p.fill('#tableData',growthTable(18,true));
+    const layout = () => p.evaluate(() => {
+        const [a,b,c] = sections(model);
+        const table = model.layers.find(l=>l.type==='table');
+        return [a.y+a.height,b.y,c.y,c.height,table.y+table.height];
+    });
+    const before = await layout();
+    await fitTableButton(p).click();
+    const fitted = await layout();
+    assert.ok(fitted[4] <= fitted[0] && fitted[0] > before[0]);
+    assert.equal(fitted[1]-before[1],fitted[0]-before[0]);
+    assert.deepEqual(fitted.slice(2,4),before.slice(2,4));
+    await p.click('#undoBtn');
+    assert.deepEqual(await layout(),before);
+    await p.click('#redoBtn');
+    assert.deepEqual(await layout(),fitted);
+    await p.click('[data-view=bulk]');
+    await p.fill('#verticalGap','8');
+    await p.fill('#horizontalGap','10');
+    await p.click('#applySpacing');
+    const spaced = await layout();
+    assert.equal(spaced[1]-spaced[0],23);
+    const undoStep = await p.evaluate(()=>historyIndex);
+    await p.fill('#verticalGap','40');
+    await p.click('#applySpacing');
+    assert.match(await p.innerText('#spacingNote'),/表2.*本文.*重な.*間隔/);
+    assert.deepEqual(await layout(), spaced);
+    assert.equal(await p.evaluate(()=>historyIndex), undoStep);
+    await p.click('#sheet1');
+    await restore(p);
+    await p.click('#exportBtn');
+    assert.equal(await p.locator('#exportIssues button').count(),0);
+    await p.keyboard.press('Escape');
+    await p.emulateMedia({media:'print'});
+    await p.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
+    const sheets = p.locator('#printSheets .canvas');
+    assert.equal(await sheets.count(),2);
+    assert.match(await sheets.first().innerText(),/2枚目の表2/);
+    const second = sheets.last();
+    assert.match(await second.innerText(),/表2の最終日/);
+    assert.deepEqual(await second.locator('tr').last().locator('td').allTextContents(),['18','37','47','77']);
+    const last = await second.locator('tr').last().boundingBox();
+    const next = await second.locator('.section-heading').filter({hasText:'考察'}).boundingBox();
+    assert.ok(last.y+last.height < next.y);
+});
+
+test('長い表に合わせると考察の末尾が欠ける場合は配置を保つ', async t => {
+    const p = await open(t);
+    await resultsSheet(p);
+    await p.locator('.layer-name').filter({hasText:'考察'}).click();
+    await p.fill('#sectionContent','東西の苗を測った。\n'.repeat(18)+'測定の限界');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.locator('.layer-name').filter({hasText:'結果'}).click();
+    await p.click('#addTableBtn');
+    await p.fill('#tableData',growthTable(21,true));
+    const before = await p.evaluate(()=>[historyIndex,model.layers]);
+    await fitTableButton(p).click();
+    assert.match(await p.innerText('#notification'),/考察.*本文が収まりません/);
+    assert.deepEqual(await p.evaluate(()=>[historyIndex,model.layers]),before);
+});
+
+test('表が用紙下端を超える場合は高さ・列幅・履歴を維持し、データを直して再調整できる', async t => {
+    const p = await open(t);
+    await resultsSheet(p);
+    await p.click('#addTableBtn');
+    await p.fill('#tableData',growthTable(45,true));
+    const state = () => p.evaluate(()=>[historyIndex,model.layers]);
+    const before = await state();
+    await fitTableButton(p).click();
+    assert.match(await p.innerText('#notification'),/収まりません/);
+    assert.deepEqual(await state(),before);
+    await p.fill('#tableData',growthTable(8,true));
+    await fitTableButton(p).click();
+    assert.ok(await p.isHidden('#overflowWarning'));
+});
+
+test('保存済みの表が別の見出しを覆う場合は1枚目の出力画面から2枚目の表に戻って直せる', async t => {
+    const p = await open(t);
+    await resultsSheet(p);
+    await p.click('#addTableBtn');
+    await p.fill('#tableData',growthTable(18,true));
+    await p.fill('#figureNumber','表2');
+    await p.fill('#height','1640');
+    await p.click('#sheet1');
+    await restore(p);
+    await p.click('#exportBtn');
+    const warnings = p.locator('#exportIssues button');
+    assert.equal(await warnings.count(),1);
+    assert.match(await warnings.innerText(), /2枚目.*表2.*考察.*重な/);
+    await warnings.click();
+    assert.equal(await p.evaluate(()=>document.activeElement.id),'tableData');
+    await fitTableButton(p).click();
+    assert.ok(await p.isHidden('#overflowWarning'));
+});

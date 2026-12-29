@@ -224,12 +224,16 @@ function bindBulk() {
         const msg=$('spacingNote');
         if (!Object.keys(gaps).length) { msg.textContent='変更する間隔を入力してください。'; return; }
         try {
-            spaceSections(model,gaps);
+            const next=snapshot(model);
+            spaceSections(next,gaps);
+            verifyFit(next);
+            if(selected)selected=next.layers.find(l=>l.id===selected.id);
+            model=next;
             if(gaps.y!==undefined)model.settings.layout.autoDistance=gaps.y;
             draw();
             commit();
             $('spacingForm').reset();
-            msg.textContent='間隔をそろえました。'+($('overflowWarning').hidden?'':'枠外の文字を確認してください。');
+            msg.textContent='間隔をそろえました。'+($('overflowWarning').hidden?'':'印刷前の指摘を確認してください。');
         } catch(error) { msg.textContent=error.message; }
     };
 }
