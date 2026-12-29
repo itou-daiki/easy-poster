@@ -7,6 +7,7 @@ function toggleWidthLock(){
 function tableSizing(table,layer){
     const widths=layer.colWidths||[], rows=layer.rowHeights||[];
     const count=Math.max(...[...table.rows].map(r=>r.cells.length));
+    table.querySelector('colgroup')?.remove();
     if(widths.length===count){
         const group=document.createElement('colgroup');
         for(const width of widths){
@@ -16,8 +17,120 @@ function tableSizing(table,layer){
         }
         table.prepend(group);
     }
-    for(const row of table.rows) if(rows[row.rowIndex])row.style.height=rows[row.rowIndex]+'px';
+    for(const row of table.rows) row.style.height = rows[row.rowIndex] ? rows[row.rowIndex]+'px' : '';
 }
+
+function tableDimensions(table) {
+    const rows = [...table.rows];
+    const widest = rows.reduce((a,b) => a.cells.length >= b.cells.length ? a : b);
+    return { col: [...widest.cells].map(cell => cell.offsetWidth), row: rows.map(row => row.offsetHeight) };
+}
+
+// A caption or a longer cell must not silently push the last row out of a
+// fitted table. Grow into the free space below, respecting nearby artwork.
+function growTable(layer,element) {
+    if(layer.type!=='table' || layer.locked || !layer.visible)return;
+    const body=element.querySelector('.graphic-body');
+    const extra=body.scrollHeight-body.clientHeight;
+    if(extra<=1)return;
+    const bottom=layer.y+layer.height;
+    let limit=model.canvas.height;
+    for(const item of model.layers) {
+        if(!item.visible || item===layer)continue;
+        const rect=layerBounds(item);
+        if(rect.x>=layer.x+layer.width || rect.x+rect.width<=layer.x)continue;
+        if(rect.y>=bottom)limit=Math.min(limit,rect.y);
+        else if(item.type==='section' && contains(rect,layer))limit=Math.min(limit,rect.y+rect.height);
+    }
+    const delta=Math.max(0,Math.min(extra+2,Math.floor(limit-bottom)));
+    if(!delta)return;
+    layer.height+=delta;
+    body.style.height=body.clientHeight+delta+'px';
+    applyGeometry(element,layer);
+    if($('height'))$('height').value=layer.height;
+}
+
+function sizeTablePart(layer, element, start, dimensions, edge, delta) {
+    const [axis, index] = edge;
+    const table = element.querySelector('table');
+    const caption = element.querySelector('.graphic-caption')?.offsetHeight || 0;
+    delta = Math.round(delta);
+    if (axis === 'col') {
+        const widths = dimensions.col.slice();
+        const minimum = Math.min(20, ...widths);
+        const last = index === widths.length - 1;
+        const available = last ? model.canvas.width - start.x - start.width : widths[index + 1] - minimum;
+        delta = bound(delta, minimum - widths[index], available);
+        widths[index] += delta;
+        if (last) layer.width = start.width + delta;
+        else widths[index + 1] -= delta;
+        const total = widths.reduce((a,b) => a + b, 0);
+        layer.colWidths = widths.map(width => width / total * 100);
+    } else {
+        layer.rowHeights = dimensions.row.slice();
+        const available = model.canvas.height - start.y - caption - 2;
+        const others = dimensions.row.reduce((a,b) => a + b, 0) - dimensions.row[index];
+        layer.rowHeights[index] = bound(dimensions.row[index] + delta, 1, available - others);
+    }
+    tableSizing(table, layer);
+    applyGeometry(element, layer);
+    layer.height = bound(table.offsetHeight + caption + 2, 10, model.canvas.height - layer.y);
+    element.querySelector('.graphic-body').style.height = Math.max(1, layer.height - caption) + 'px';
+    applyGeometry(element, layer);
+    syncGeometry();
+}
+
+function tableSizeControls(host, layer) {
+    for (const [axis, name, unit, target, size] of [
+        ['col', '列', '列幅', 'tableColumn', 'columnWidth'],
+        ['row', '行', '行の高さ', 'tableRow', 'rowHeight']
+    ]) {
+        const pair = document.createElement('div');
+        pair.className = 'pair';
+        const choice = document.createElement('select'), input = document.createElement('input');
+        choice.id = target;
+        input.id = size;
+        input.type = 'number';
+        input.min = 1;
+        input.max = 4000;
+        for (const [control, text] of [[choice, '調整する' + name], [input, unit]]) {
+            const label = document.createElement('label');
+            label.append(text, control);
+            pair.append(label);
+        }
+        host.append(pair);
+        choice.onchange = () => syncTableSizes(layer);
+        input.onchange = () => {
+            if (!input.value || !input.checkValidity()) return syncTableSizes(layer);
+            const el = layerElement(layer);
+            const dimensions = tableDimensions(el.querySelector('table'));
+            const index = choice.selectedIndex;
+            sizeTablePart(layer, el, layer, dimensions, [axis,index], input.valueAsNumber - dimensions[axis][index]);
+            updateList();
+            commit();
+        };
+    }
+    syncTableSizes(layer);
+}
+
+function syncTableSizes(layer) {
+    if (!$('tableColumn')) return;
+    const table = layerElement(layer).querySelector('table');
+    const dimensions = tableDimensions(table);
+    for (const [sizes, name, choice, input] of [
+        [dimensions.col,'列',$('tableColumn'),$('columnWidth')],
+        [dimensions.row,'行',$('tableRow'),$('rowHeight')]
+    ]) {
+        if (choice.length !== sizes.length) {
+            const index = Math.max(0, Math.min(choice.selectedIndex, sizes.length - 1));
+            choice.replaceChildren(...sizes.map((_,i) => new Option((i+1) + name + '目', i)));
+            choice.selectedIndex = index;
+        }
+        choice.disabled = input.disabled = !!layer.locked || !layer.visible;
+        input.value = layer.visible ? sizes[choice.selectedIndex] : '';
+    }
+}
+
 function tableEdge(e,l){
     const cell=e.target.closest('th,td');
     if(!cell||!l||l.type!=='table')return;
@@ -29,6 +142,7 @@ function tableEdge(e,l){
     if(Math.abs(y-rect.top)<5&&cell.parentElement.rowIndex)return ['row',cell.parentElement.rowIndex-1];
 }
 function fitTable(layer,mode,index) {
+    if (layer.locked || !layer.visible) return;
     const table=layerElement(layer).querySelector('table');
     if(!table?.offsetWidth || !table.rows.length)return;
     if(layer.locked)return notify('表の位置固定を解除してください。');
@@ -55,7 +169,7 @@ function fitTable(layer,mode,index) {
     const changed=editBlock(next=>{
         const item=next.layers.find(l=>l.id===layer.id);
         item.colWidths=widths;
-        item.rowHeights=mode==='row'?rows.map((row,i)=>i===index?0:row.offsetHeight):[];
+        if(mode!=='col')item.rowHeights=mode==='row'?rows.map((row,i)=>i===index?0:row.offsetHeight):[];
         const height=measuredTableHeight(item);
         const bottom=item.y+height;
         const margin=Math.round((next.settings.layout.margin||0)*72/25.4);
@@ -189,7 +303,7 @@ function captureRange() {
     rangeEdit={key,from,to,layer:selected};
     const r=selected.rich?.[key]?.find(a=>a.from<=from&&a.to>from);
     $('rangeSize').value=r?.size||(['number','caption'].includes(key)?model.settings.layout.captionSize||Math.round(17*sizedRatio(model)):key==='heading'?selected.headingSize:selected.fontSize);
-    $('rangeColor').value=r?.color||selected[key==='heading'?'headingColor':key==='content'?'contentColor':'color']||'#17202c';
+    $('rangeColor').value=r?.color||selected[key==='heading'?'headingColor':key==='content'?'contentColor':selected.type==='shape'?'textColor':'color']||'#17202c';
     $('selectionTools').hidden=false;
 }
 function styleRange(prop,value){
@@ -213,7 +327,7 @@ function styleRange(prop,value){
         else if(Object.keys(run).length>2)ranges.push(run);
     }
     layer.rich={...layer.rich,[key]:ranges};
-    renderLayer(layer);commit();
+    growTable(layer,renderLayer(layer));commit();
 }
 function consultation() {
     const checks={
@@ -226,7 +340,13 @@ function consultation() {
         const {width,height}=p.canvas;
         const lines=p.layers.filter(l=>l.visible&&!l.badge&&l.type!=='affiliation').map(l=>{
             const where=[l.x/width,l.y/height,l.width/width,l.height/height].map(v=>Math.round(v*100)+'%').join('・');
-            return ['【'+labels[l.type]+' '+where+'】',l.text,l.heading,l.content,l.number,l.caption,l.chartTitle,l.tableData,l.chartData].filter(Boolean).join('\n');
+            const chart=l.type==='chart';
+            const name=chart?chartNames[l.chartType]:l.type==='shape'?shapeNames[l.shape]:labels[l.type];
+            const notes=chart && ['bar','box'].includes(l.chartType)?(l.annotations||[]).map(a=>
+                [a.from,a.to].filter(Boolean).join('と')+'　'+a.text):[];
+            const axes=chart?chartAxes(l,chartRows(l.chartData)[0]):null;
+            return ['【'+name+' '+where+'】',l.text,l.heading,l.content,l.number,l.caption,l.chartTitle,
+                axes && '横軸 '+axes.x+'　縦軸 '+axes.y,l.tableData,l.chartData,...notes].filter(Boolean).join('\n');
         });
         return (i+1)+'枚目（左から・上から・幅・高さ）\n'+lines.join('\n');
     });
@@ -296,7 +416,7 @@ async function saveTwoPagePDF(factor){
         for(const [i,canvas] of [...host.querySelectorAll('.canvas')].entries()){
             await Promise.all([...canvas.querySelectorAll('img')].map(img=>img.decode()));
             const bitmap=await html2canvas(canvas,{scale:factor,width:model.canvas.width,height:model.canvas.height,logging:false,
-                onclone(doc,el){el.style.setProperty('transform','none','important');el.querySelectorAll('.resize-handle,.empty-badge').forEach(e=>e.remove());}});
+                onclone(doc,el){el.style.setProperty('transform','none','important');el.querySelectorAll('.edit-handle,.empty-badge').forEach(e=>e.remove());}});
             if(i)pdf.addPage(mm,model.settings.layout.orientation);
             pdf.addImage(bitmap,'PNG',0,0,...mm,undefined,'FAST');
             bitmap.width=bitmap.height=1;

@@ -27,6 +27,19 @@ async function download(p, selector, timeout = 4000) {
     return fs.readFile(await file.path());
 }
 
+test('単体版の共同編集案内は、Studioへ送信せず2枚の作品をファイルで受け渡す',async t=>{
+    const p=await open(t);
+    const calls=[];
+    p.on('request',req=>{ if(req.method()==='POST')calls.push(req.url()); });
+    await p.click('#newBtn');
+    await p.click('[data-template=report]');
+    await p.click('#studioGuideBtn');
+    const data=JSON.parse(await download(p,'#downloadForStudio'));
+    assert.equal(data.settings.template,'report');
+    assert.equal(data.peer.layers[0].heading,'Ⅴ　結果');
+    assert.deepEqual(calls,[]);
+});
+
 test('追加直後から文字を編集でき、Delete は入力中の文字だけを消す', async t => {
     const p = await open(t);
     await p.click('#addTextBtn');
@@ -47,7 +60,7 @@ test('横向きA3と段数・非表示・背景・文字列を保存し、再読
     await p.fill('#bgColor', '#dbe4ef');
     await p.click('#addTextBtn');
     await p.fill('#textContent', '調査 "A" <水質>');
-    await p.locator('.visibility-btn').last().click();
+    await p.locator('.layer-item').filter({hasText:'調査 "A" <水質>'}).locator('.visibility-btn').click();
     const buffer = await download(p, '#saveProjectBtn');
     const fresh = await open(t);
     await fresh.setInputFiles('#projectImport', { name: 'test.eposter', mimeType: 'application/json', buffer });
@@ -57,8 +70,9 @@ test('横向きA3と段数・非表示・背景・文字列を保存し、再読
     assert.equal(await fresh.inputValue('#posterSize'), 'a3');
     assert.equal(await fresh.inputValue('#bgColor'), '#dbe4ef');
     assert.equal(await fresh.isVisible('.poster-element.text'), false);
-    await fresh.locator('.visibility-btn').last().click();
-    await fresh.locator('.layer-name').last().click();
+    const row = fresh.locator('.layer-item').filter({hasText:'調査 "A" <水質>'});
+    await row.locator('.visibility-btn').click();
+    await row.locator('.layer-name').click();
     assert.equal(await fresh.inputValue('#textContent'), '調査 "A" <水質>');
 });
 
@@ -75,7 +89,7 @@ test('不正ファイルを読み込んでも編集内容は残る', async t => 
 
 test('用紙変更の取り消し・やり直しとカスタム範囲外の拒否', async t => {
     const p = await open(t, 390);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     await p.selectOption('#posterSize', 'square');
     await p.click('#undoBtn');
     assert.deepEqual(await size(p), [2384, 3370]);
@@ -89,7 +103,7 @@ test('用紙変更の取り消し・やり直しとカスタム範囲外の拒�
 
 test('ズームに依存しない実寸のPNGとJPEGを保存', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     await p.selectOption('#posterSize', 'square');
     await p.click('#zoomOutBtn');
     for (const format of ['jpg', 'png']) {
@@ -114,7 +128,8 @@ test('ズームに依存しない実寸のPNGとJPEGを保存', async t => {
 
 test('学術ポスターを横向きで3段から1段に戻しても項目が重ならない', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=academic]');
+    await p.click('#browseTemplates');
+    await p.click('#newChoices [data-template=development]');
     await p.click('label[for=orientationLandscape]');
     await p.click('summary');
     await p.click('label[for=columns3]');
@@ -127,7 +142,7 @@ test('学術ポスターを横向きで3段から1段に戻しても項目が重
 
 test('空白での出力を案内し、選択枠・グリッドを除いたプレビューから編集に戻れる', async t => {
     const p = await open(t, 390);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     await p.click('#exportBtn');
     assert.match(await p.innerText('#exportModal'), /空白/);
     await p.click('#cancelExport');
@@ -152,16 +167,15 @@ test('画像追加とPDF出力、入力ラベル', async t => {
     assert.deepEqual(unnamed, []);
     await p.click('#exportBtn');
     await p.selectOption('#exportFormat', 'pdf');
-    // Rasterizing an A0 sheet for PDF takes longer than an editor interaction.
-    const data = await download(p, '#confirmExport', 20000);
+    const data = await download(p, '#confirmExport',20000);
     assert.equal(data.subarray(0, 5).toString(), '%PDF-');
 });
 
 test('表への貼り付けとプレビュー、作品の復旧と再編集', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     await p.click('#addTableBtn');
-    await p.fill('#tableData', '調査地点\t水温（℃）\n上流\t18\n下流\t21');
+    await p.fill('#tableData', '調査地点,水温（℃）\n上流,18\n下流,21');
     assert.equal(await p.locator('.poster-element table tr').count(), 3);
     await p.waitForSelector('#saveStatus:text("このタブに一時保存")');
     await p.reload();
@@ -173,7 +187,7 @@ test('表への貼り付けとプレビュー、作品の復旧と再編集', as
 
 test('画面倍率を変えて画像を移動・リサイズし、取り消し・やり直し・削除・復元', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     await p.click('#zoomOutBtn');
     await p.setInputFiles('#imageUpload', 'dit-lab.png');
     const image = p.locator('.poster-element.image');
@@ -207,13 +221,16 @@ test('画面倍率を変えて画像を移動・リサイズし、取り消し�
 
 test('研究用の雛形から本文を直接編集し、用紙に収まった図表付きの作品を保存', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=academic]');
-    for (const name of ['背景', '予備調査', '研究方法', '結果', 'まとめと今後の課題', '引用参考文献']) {
+    await p.click('#browseTemplates');
+    await p.click('#newChoices [data-template=survey]');
+    for (const name of ['Ⅰ　調査の問い', 'Ⅱ　対象と期間', 'Ⅲ　調査方法', 'Ⅳ　調査結果', 'Ⅴ　考察', 'Ⅵ　結論と課題', '引用参考文献']) {
         assert.ok((await p.locator('.section-heading').allTextContents()).includes(name));
     }
     const body = p.locator('.section-content').first();
     await body.dblclick();
     await body.fill('校庭と図書室の温度を比べる。');
+    await p.click('#addTableBtn');
+    await p.fill('#tableData','場所,気温（℃）\n校庭,32\n図書室,25');
     await p.click('#previewBtn');
     assert.equal(await body.innerText(), '校庭と図書室の温度を比べる。');
     const project = JSON.parse(await download(p, '#saveProjectBtn'));
@@ -254,7 +271,7 @@ test('タッチ操作で題名と本文を直接編集し、表を配置して�
     await title.tap();
     await title.fill('水辺の日陰を調べる');
     await p.tap('[data-view=layers]');
-    await p.locator('.layer-name').filter({ hasText: '問題提起' }).tap();
+    await p.locator('.layer-name').filter({ hasText: '背景と目的' }).tap();
     await p.fill('#sectionContent', '日陰は何度涼しいのか。');
     await p.tap('#addTableBtn');
     await p.fill('#tableData', '場所,温度\n川辺,22');
@@ -271,7 +288,7 @@ test('タッチ操作で題名と本文を直接編集し、表を配置して�
     if (process.env.CAPTURE_DIR) await p.screenshot({ path: process.env.CAPTURE_DIR + '/learn-easy-poster-390.png' });
 });
 
-test('ひた学Ⅰ最終発表の紙面を完成し、端の欠け・グリッド・高解像度画像・PDF・復元後の編集を確認', async t => {
+test('基本の研究ポスターを完成し、端の欠け・グリッド・高解像度画像・PDF・復元後の編集を確認', async t => {
     const p = await open(t);
     await p.selectOption('#posterSize','a2');
     await p.fill('#projectTitle', '日陰の温度調査');
@@ -292,7 +309,7 @@ test('ひた学Ⅰ最終発表の紙面を完成し、端の欠け・グリッ�
     ];
     for (let i = 0; i < paragraphs.length; i++) await edit(i + 3, 'sectionContent', paragraphs[i]);
     await p.click('#addTableBtn');
-    await p.fill('#tableData', '地点\t1回目\t2回目\t3回目\t平均\n日なた\t38\t40\t39\t39\n木陰\t31\t30\t32\t31');
+    await p.fill('#tableData', '地点,1回目,2回目,3回目,平均\n日なた,38,40,39,39\n木陰,31,30,32,31');
     async function position(x, y, w, h) {
         for (const [name, value] of Object.entries({ width: w, height: h, posX: x, posY: y })) {
             await p.fill('#' + name, String(value));
@@ -368,9 +385,8 @@ test('ひた学Ⅰ最終発表の紙面を完成し、端の欠け・グリッ�
     }
 });
 
-for (const [key, count, landscape] of [
-    ['main', 7], ['pre', 6], ['plan', 6], ['z', 6], ['n', 7], ['n2', 7],
-    ['n2summary', 8], ['final2', 4], ['final3', 6]
+for (const [key, count] of [
+    ['study',7], ['comparison',7], ['survey',7], ['development',6], ['report',4]
 ]) {
     test(key + ' の全項目と紙面方向を検査し、保存・復元後に再編集して画像出力', async t => {
         const p = await open(t);
@@ -428,7 +444,7 @@ test('編集内容が枠からあふれたときに該当要素を選択して�
 
 test('タッチで画像をドラッグし、拡大時は紙面をスクロールできる', async t => {
     const p = await open(t, 390, { isMobile: true, hasTouch: true });
-    await p.tap('#templateChoices [data-template=blank]');
+    await p.tap('#newBlank');
     await p.setInputFiles('#imageUpload', 'dit-lab.png');
     const image = p.locator('.poster-element.image');
     await image.waitFor();
@@ -459,19 +475,19 @@ test('更新中の新規作成を取り消せる。作品保存が失敗して�
     await p.fill('#textContent', '残す内容');
     p.once('dialog', dialog => dialog.dismiss());
     await p.click('[data-view=paper]');
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     assert.equal(await p.locator('.poster-element.text').innerText(), '残す内容');
     await p.evaluate(() => { URL.createObjectURL = () => { throw Error('設定による制限'); }; });
     await p.click('#saveProjectBtn');
     assert.match(await p.innerText('#notification'), /保存できません/);
-    await p.locator('.layer-name').last().click();
+    await p.locator('.layer-name').filter({hasText:'残す内容'}).click();
     await p.fill('#textContent', '追加の編集');
     assert.equal(await p.locator('.poster-element.text').innerText(), '追加の編集');
 });
 
 test('白紙に題名・所属・項目を追加でき、題名は独立して編集できる', async t => {
     const p = await open(t);
-    await p.click('#templateChoices [data-template=blank]');
+    await p.click('#newBlank');
     for (const type of ['title', 'affiliation', 'background']) {
         await p.click('#addSectionBtn');
         await p.click('[data-element=' + type + ']');
@@ -495,19 +511,26 @@ test('タブの一時保存が許可されなくてもファイルに保存で�
     assert.equal(project.layers.at(-1).text, '一時保存不可');
 });
 
-test('最初の操作でひな形11種にたどり着け、選ばずに戻れる', async t => {
+test('新規作成は用途別の5種類を提示し、白紙は独立して作成できる', async t => {
     for (const width of [320, 390, 1280]) {
         const p = await open(t, width);
         assert.match(await p.locator('.howto:visible').innerText(), /研究タイトル/);
         const trigger = p.locator('#newBtn');
         assert.match(await trigger.innerText(), /ひな形/);
         await trigger.click();
-        assert.equal(await p.locator('#newChoices button[data-template]').count(), 11);
-        assert.match(await p.locator('#newDialog').innerText(), /11種類/);
+        const buttons=p.locator('#newChoices button[data-template]');
+        assert.equal(await buttons.count(),5);
+        assert.deepEqual(await buttons.locator('strong').allTextContents(),['研究の基本','比較実験','調査・観察','制作・開発','詳細な研究報告']);
+        assert.equal(await buttons.locator('.miniature').count(),6);
+        assert.equal(await p.locator('#newChoices [data-template=report] .miniature').count(),2);
+        assert.ok(await p.isVisible('#startBlank'));
+        assert.doesNotMatch(await p.locator('#newDialog').innerText()+await p.locator('#paperPanel').textContent(), /11種類|ひた学|プレ探究|構想発表|中間発表|最終発表|N型|Z型/);
+        assert.ok(await p.locator('#newDialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
+        assert.ok(await buttons.evaluateAll(els=>els.every(el=>el.getBoundingClientRect().width>100 && el.scrollWidth<=el.clientWidth+1)));
         if (width === 1280 && process.env.CAPTURE_DIR) await p.screenshot({ path: process.env.CAPTURE_DIR + '/learn-poster-choices.png' });
         await p.keyboard.press('Escape');
         assert.equal(await p.isVisible('#newDialog'), false);
-        await p.click('#templateChoices [data-template=blank]');
+        await p.click('#newBlank');
         assert.match(await p.locator('.howto:visible').innerText(), /項目/);
         assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
     }
@@ -521,14 +544,63 @@ test('配信元以外を遮断した教室でもPDFを作れる', async t => {
     assert.equal(await p.evaluate(() => Boolean(window.html2canvas && window.jspdf)), true);
     await p.click('#exportBtn');
     await p.selectOption('#exportFormat', 'pdf');
-    const pdf = await download(p, '#confirmExport', 20000);
+    const pdf = await download(p, '#confirmExport',20000);
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('ひな形の選択をキーボードで取り消し、比較実験へ切り替えた後も元の本文に戻れる', async t => {
+    const p = await open(t);
+    const body = p.locator('.section-content').first();
+    await body.dblclick();
+    await body.fill('班で決めた研究の目的');
+    await p.click('#newBtn');
+    const choice = p.getByRole('button', {name:'比較実験', exact:true});
+    p.once('dialog', dialog=>dialog.dismiss());
+    await choice.press('Enter');
+    assert.equal(await p.isVisible('#newDialog'),true);
+    await p.keyboard.press('Escape');
+    assert.equal(await body.innerText(),'班で決めた研究の目的');
+    await p.click('#newBtn');
+    p.once('dialog', dialog=>dialog.accept());
+    await choice.press('Enter');
+    assert.equal(await p.innerText('#templateName'),'比較実験');
+    await p.click('#addChartBtn');
+    await p.click('#addChartBtn');
+    for (const condition of ['条件A','条件B']) {
+        const group = p.locator('#layersList').getByRole('group',{name:new RegExp(condition+'の結果')});
+        assert.equal(await group.getByText(/棒グラフ/).count(),1);
+    }
+    for (let i=0; i<3; i++) await p.click('#undoBtn');
+    assert.equal(await p.innerText('#templateName'),'研究の基本');
+    assert.equal(await body.innerText(),'班で決めた研究の目的');
+});
+
+test('一覧から外した過去のひな形の保存ファイルも、独自の見出し・本文・座標を維持する', async t => {
+    const p = await open(t);
+    for (const key of ['main','pre','plan','academic','z','n','n2','n2summary','wide2','wide3','final2','final3']) {
+        const page = {
+            version:'2.0.0', canvas:{width:2384,height:3370}, settings:{template:key,layout:{columns:2}},
+            layers:[{id:'layer_5',type:'section',heading:'調査地点',content:'川の上流',x:230,y:540,width:800,height:550}]
+        };
+        if (key.startsWith('final')) {
+            page.peer = structuredClone(page);
+            page.pageIndex = 0;
+            page.peer.layers[0].content = '川の下流';
+        }
+        await p.setInputFiles('#projectImport', {name:'old.eposter',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(page))});
+        await p.waitForFunction(k=>model.settings.template===k,key);
+        assert.equal(await p.innerText('#templateName'),'保存したレイアウト');
+        assert.equal(await p.locator('.section-heading').innerText(),'調査地点');
+        assert.equal(await p.locator('.section-content').innerText(),'川の上流');
+        assert.deepEqual(await p.evaluate(()=>sheets().map(s=>s.layers.map(l=>[l.x,l.y,l.width,l.height,l.content]))),
+            [page,page.peer].filter(Boolean).map(s=>s.layers.map(l=>[l.x,l.y,l.width,l.height,l.content])));
+    }
 });
 
 test('復元の確認中にCtrl+Sを押しても初期ひな形ではなく用紙2枚の一時保存を取り出す', async t => {
     const p = await open(t, 390);
     await p.click('#newBtn');
-    await p.click('#newChoices [data-template="final2"]');
+    await p.click('#newChoices [data-template="report"]');
     await p.fill('#projectTitle', '観察記録');
     await p.click('#sheet2');
     await p.waitForSelector('#saveStatus:text("このタブに一時保存")');

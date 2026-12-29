@@ -4,12 +4,8 @@ const sections = project => project.layers.filter(l => l.type === 'section');
 const byTop = (a,b) => a.y - b.y;
 const sameColumn = (a,b) => Math.abs(a.x-b.x)<3 && Math.abs(a.width-b.width)<3;
 const gapBetween = (a,b) => b.y - a.y - a.height;
-const blockFigures = (project,p) => project.layers.filter(l => !l.badge &&
-    ['image','shape','table','text','chart'].includes(l.type) &&
-    l.x >= p.x && l.x+l.width <= p.x+p.width &&
-    l.y >= p.y+(p.summary?0:p.headingHeight) && l.y+l.height <= p.y+p.height);
 const minBlock = (project,p) => Math.ceil(p.headingHeight || 0) +
-    Math.max(36, ...blockFigures(project,p).map(l=>l.y+l.height-p.y-p.headingHeight+4));
+    Math.max(36, ...blockFigures(project,p).map(layerBounds).map(l=>Math.ceil(l.y+l.height-p.y-p.headingHeight+4)));
 
 function localGap(stack) {
     if (stack.length < 2) return 18;
@@ -167,15 +163,14 @@ function editBlock(operation,focus) {
 
 function syncBulk() {
     const c=sharedColors(model);
+    for(const button of $('designChoices').children) {
+        button.setAttribute('aria-pressed',String(button.dataset.design===model.settings.layout.design));
+    }
     $('allBackground').value=c.headingBackgroundColor;
     $('allHeading').value=c.headingColor;
     $('allBody').value=c.contentColor;
     $('lockWidths').checked=model.settings.layout.lockWidths!==false;
-    const luminance = hex => [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
-        .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
-        .reduce((acc,v,i)=>acc+v*[.2126,.7152,.0722][i],0);
-    const light=[luminance(c.headingColor),luminance(c.headingBackgroundColor)];
-    $('contrastNote').hidden=(Math.max(...light)+.05)/(Math.min(...light)+.05)>=4.5;
+    $('contrastNote').hidden=contrastRatio(c.headingColor,c.headingBackgroundColor)>=4.5;
     const spaces={x:[],y:[]};
     function read(node) {
         if (!node.children) return;
@@ -199,6 +194,25 @@ function syncBulk() {
 }
 
 function bindBulk() {
+    for(const [key,d] of Object.entries(posterDesigns)) {
+        const button=document.createElement('button');
+        button.dataset.design=key;
+        const preview=document.createElement('span');
+        preview.className='design-preview';
+        preview.setAttribute('aria-hidden','true');
+        preview.style.backgroundColor=d.paper;
+        preview.style.setProperty('--band',d.head);
+        preview.style.setProperty('--type',d.text);
+        preview.style.setProperty('--accent',d.accent||d.head);
+        preview.dataset.rule=d.rule||'';
+        for(let i=0;i<5;i++)preview.append(document.createElement('span'));
+        button.append(preview,d.name);
+        button.onclick=()=>{
+            sharedEdit(p=>applyDesign(p,key));
+            draw();commit();
+        };
+        $('designChoices').append(button);
+    }
     function apply(colors,key) {
         sharedEdit(p=>recolor(p,colors));
         draw();
@@ -245,11 +259,12 @@ function clearGuides() {
 
 // snapDistance is a screen distance. Zoom must not change the effort
 // required to line up an edge. Prefer other objects over the background grid.
-function alignLayer(layer, start, resize, bypass) {
+function alignLayer(layer, start, resize, bypass, moving=[]) {
     clearGuides();
     const {grid}=model.settings;
     if (bypass || !grid.enabled) return;
-    const neighbors=model.layers.filter(l=>l!==layer && l.visible);
+    const neighbors=model.layers.filter(l=>l!==layer && l.visible && !moving.includes(l)).map(l=>({...layerBounds(l),id:l.id}));
+    const frame = layerBounds(layer);
     for(const [axis,size,low,high] of [['x','width','w','e'],['y','height','n','s']]) {
         if (axis==='x' && lockedWidth(layer,model)) continue;
         if (resize && !resize.includes(low) && !resize.includes(high)) continue;
@@ -259,8 +274,8 @@ function alignLayer(layer, start, resize, bypass) {
         const offer=(delta,position,kind,other)=>{
             if (Math.abs(delta)*zoom>grid.snapDistance) return;
             if (best && Math.abs(delta)>=Math.abs(best.delta)) return;
-            const coord=layer[axis]+(!resize||near?delta:0);
-            const len=layer[size]+(resize?(near?-delta:delta):0);
+            const coord=frame[axis]+(!resize||near?delta:0);
+            const len=frame[size]+(resize?(near?-delta:delta):0);
             if (coord<0 || coord+len>model.canvas[size] || len<10) return;
             best={delta,position,kind,other};
         };
@@ -268,7 +283,7 @@ function alignLayer(layer, start, resize, bypass) {
             for (const factor of candidates) for(const neighborFactor of [0,.5,1]) {
                 if ((factor===.5)!==(neighborFactor===.5) && !resize) continue;
                 const target=Math.round(obj[axis]+obj[size]*neighborFactor);
-                offer(target-Math.round(layer[axis]+layer[size]*factor),target,'line',obj);
+                offer(target-Math.round(frame[axis]+frame[size]*factor),target,'line',obj);
             }
             if (resize && obj.id) {
                 const delta=(obj[size]-layer[size])*(near?-1:1);
@@ -276,7 +291,7 @@ function alignLayer(layer, start, resize, bypass) {
             }
         }
         if (!best) {
-            const edge=layer[axis]+(resize&&!near?layer[size]:0);
+            const edge=Math.round(frame[axis]+(resize&&!near?frame[size]:0));
             const point=Math.round(edge/grid.gridSize)*grid.gridSize;
             offer(point-edge,point,'grid');
         }

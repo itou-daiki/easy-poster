@@ -8,8 +8,10 @@ const exportButton = /** @type {HTMLButtonElement} */ ($('confirmExport'));
 const viewport = document.querySelector('.canvas-wrapper');
 const mobile = matchMedia('(max-width: 820px)');
 const draftKey = 'easyPoster.work.v2';
+const studioMode = document.documentElement.hasAttribute('data-studio');
 const projectHistory = [];
-const labels = { title: '題名', affiliation: '所属・班', text: '文字', section: '項目', image: '画像', table: '表', shape:'図形', chart:'グラフ' };
+const labels = { title: '題名', affiliation: '発表者・所属', text: '文字', section: '項目', image: '画像', table: '表', shape:'図形', chart:'グラフ' };
+const shapeNames = {rect:'四角形', ellipse:'楕円', triangle:'三角形', line:'直線', arrow:'矢印'};
 let model = newPoster();
 let selected = null;
 let zoom = 1;
@@ -38,6 +40,8 @@ function download(blob, extension, title = model.metadata.title) {
     anchor.href = url;
     anchor.download = (title.trim() || 'poster').replace(/[\\/:*?"<>|]/g, '_') + '.' + extension;
     anchor.click();
+    if (studioMode && $('exportModal').open)
+        document.dispatchEvent(new Event('poster:export'));
     setTimeout(() => URL.revokeObjectURL(url), 12000);
 }
 
@@ -56,6 +60,10 @@ function persistDraft() {
 }
 
 function scheduleDraft() {
+    if (studioMode) {
+        document.dispatchEvent(new Event('poster:change'));
+        return;
+    }
     clearTimeout(draftTimer);
     $('saveStatus').textContent = '一時保存中…';
     draftTimer = setTimeout(persistDraft, 350);
@@ -100,7 +108,10 @@ function replaceProject(next, addHistory = true) {
     draw();
     showPanel('paper');
     fitPaper();
-    if (addHistory) commit(null, previousSheet);
+    if (addHistory) {
+        if (studioMode) document.dispatchEvent(new Event('poster:replace'));
+        commit(null, previousSheet);
+    }
 }
 
 function moveHistory(direction) {
@@ -151,7 +162,9 @@ async function openProject(data, recovery = false) {
             notify('編集中のため読み込みを中止しました。もう一度開いてください。');
             return;
         }
-        if (!recovery && before !== savedState && !confirm('編集内容を置き換えますか？「戻す」で復元できます。')) return;
+        if (!recovery && (studioMode || before !== savedState) && !confirm(studioMode
+            ? 'このファイルでStudioの作品を置き換えますか？ 共有先の表示も変わります。'
+            : '編集内容を置き換えますか？「戻す」で復元できます。')) return;
         $('draft').hidden = true;
         replaceProject(next);
         if (!recovery && !repairs.overlap) savedState = projectHistory[historyIndex];
@@ -161,8 +174,39 @@ async function openProject(data, recovery = false) {
     }
 }
 
+function bindTemplatePicker() {
+    for (const [key, template] of Object.entries(posterTemplates)) {
+        const sample = newPoster(key);
+        const button = document.createElement('button');
+        button.dataset.template = key;
+        const preview = document.createElement('span');
+        preview.className = 'template-sample';
+        preview.setAttribute('aria-hidden', 'true');
+        preview.append(templateMiniature(sample));
+        if (sample.peer) preview.append(templateMiniature(sample.peer));
+        const title = document.createElement('strong');
+        title.textContent = template.name;
+        const size = document.createElement('small');
+        size.id = 'templateSize-' + key;
+        size.textContent = 'A0・' + template.pages.length + '枚';
+        const description = document.createElement('span');
+        description.className = 'template-description';
+        description.id = 'templateDescription-' + key;
+        description.textContent = template.description;
+        button.setAttribute('aria-label', template.name);
+        button.setAttribute('aria-describedby', size.id + ' ' + description.id);
+        button.append(preview, title, size, description);
+        button.onclick = () => startTemplate(key);
+        $('newChoices').append(button);
+    }
+    $('startBlank').onclick = $('newBlank').onclick = () => startTemplate('blank');
+    $('newBtn').onclick = $('browseTemplates').onclick = () => $('newDialog').showModal();
+}
+
 function startTemplate(template) {
-    if (projectHistory[historyIndex] !== savedState && !confirm('新しい作品に切り替えますか？「戻す」で復元できます。')) return;
+    if ((studioMode || projectHistory[historyIndex] !== savedState) && !confirm(studioMode
+        ? 'このひな形でStudioの作品を置き換えますか？ 今の本文や図は消え、共有先の表示も変わります。'
+        : '新しい作品に切り替えますか？「戻す」で復元できます。')) return;
     $('newDialog').close();
     replaceProject(newPoster(template));
 }
@@ -213,7 +257,7 @@ function syncPaper() {
     $('magneticEnabled').checked = grid.enabled;
     $('columnGap').value = $('gapValue').textContent = layout.columnGap;
     for (const name of ['gridSize', 'snapDistance']) $(name).value = $(name + 'Value').textContent = grid[name];
-    all('#templateChoices button').forEach(btn => btn.classList.toggle('active', btn.dataset.template === template));
+    $('templateName').textContent = posterTemplates[template]?.name ?? (template === 'blank' ? '白紙' : '保存したレイアウト');
     const mm = paperMillimeters(model);
     $('paperInfo').textContent = sizes[size] ? size.toUpperCase() + '　' + mm.join(' × ') + ' mm' : width + ' × ' + height + ' px';
     $('printSize').textContent = '@page { size: ' + mm[0] + 'mm ' + mm[1] + 'mm; margin: 0; }';
@@ -240,6 +284,7 @@ function setZoom(value) {
     paper.style.transform = 'scale(' + zoom + ')';
     paper.style.setProperty('--handle', (mobile.matches ? 22 : 11) / zoom + 'px');
     paper.style.setProperty('--line-width', 2 / zoom + 'px');
+    if (selected?.type==='shape') placeRotationHandle(paper.querySelector('.rotate-handle'),selected);
     $('zoomValue').textContent = Math.round(zoom * 100) + '%';
     $('panBtn').hidden = preview || (model.canvas.height * zoom <= viewport.clientHeight - 24 &&
         model.canvas.width * zoom <= viewport.clientWidth - 24);
@@ -282,6 +327,12 @@ function showPanel(view) {
 function nameOf(layer) {
     if (layer.type === 'section') return layer.heading || '項目';
     if (layer.type === 'text') return layer.text.trim() || '文字';
+    if (layer.type === 'shape') return [shapeNames[layer.shape], layer.text.trim()].filter(Boolean).join('　');
+    if (isFigure(layer)) {
+        const name = layer.type === 'chart' ? chartNames[layer.chartType] : layer.name || labels[layer.type];
+        const caption = layer.caption || layer.chartTitle || layer.yAxisLabel || layer.chartData?.split('\n',1)[0].split(/[,\t]/)[1];
+        return [layer.number || name, caption].filter(Boolean).join('　');
+    }
     return layer.name || labels[layer.type];
 }
 
@@ -315,6 +366,7 @@ function applyGeometry(element, layer) {
     for (const prop of ['width', 'height']) element.style[prop] = layer[prop] + 'px';
     element.style.left = layer.x + 'px';
     element.style.top = layer.y + 'px';
+    if (layer.type === 'shape') element.style.setProperty('--rotation', layer.rotation + 'deg');
     element.hidden = !layer.visible;
 }
 
@@ -358,10 +410,22 @@ function renderLayer(layer, dest=paper) {
     const layout=model.settings.layout;
     const body=['table','chart','image'].includes(layer.type) && !layer.badge ? mediaBox(el,layer,layout) : el;
     const h=parseFloat(body.style.height)||layer.height;
-    if(layer.type==='shape') el.append(shapeGraphic(layer));
-    else if(layer.type==='chart') {
+    if (layer.type === 'shape') {
+        el.append(shapeGraphic(layer));
+        const label = document.createElement('div');
+        label.className = 'shape-label ' + layer.shape;
+        label.style.color = layer.textColor;
+        label.style.fontSize = layer.fontSize + 'px';
+        label.style.setProperty('--stroke', layer.strokeWidth + 'px');
+        label.append(text('text', 'shape-text'));
+        el.append(label);
+    } else if(layer.type==='chart') {
         try { body.append(chartGraphic(layer,h,layout)); }
-        catch(error) { body.textContent=error.message; body.classList.add('chart-error'); }
+        catch(error) {
+            body.textContent=error.message;
+            body.classList.add('chart-error');
+            body.dataset.problemField=error.field || 'chartData';
+        }
     } else if (layer.type === 'image') {
         if (layer.src) {
             const image = document.createElement('img');
@@ -374,7 +438,7 @@ function renderLayer(layer, dest=paper) {
             body.append(image);
         } else {
             el.classList.add('empty-badge');
-            el.textContent = '＋校章';
+            el.textContent = '＋ロゴ';
         }
     } else if (layer.type === 'table') {
         renderTable(body, layer);
@@ -402,10 +466,25 @@ function renderLayer(layer, dest=paper) {
         content.style.color = layer.color;
         content.style.textAlign = layer.textAlign;
     }
+    const design = posterDesigns[layout.design];
+    if (design?.accent && (layer.type === 'section' || layer.type === 'title')) {
+        el.dataset.design = layout.design;
+        const rule = document.createElement('span');
+        rule.className = 'design-accent ' + design.rule;
+        rule.setAttribute('aria-hidden','true');
+        rule.style.backgroundColor = design.accent;
+        const section=layer.type==='section';
+        el.style.setProperty('--band-width',(section?Math.min(layer.tabWidth,layer.width):layer.width)+'px');
+        el.style.setProperty('--band-height',(section?layer.headingHeight:layer.height)+'px');
+        el.append(rule);
+    }
     const existing = dest===paper ? layerElement(layer) : null;
     if (existing) existing.replaceWith(el);
     else dest.append(el);
-    if (dest===paper && layer === selected) markSelected(el, layer);
+    if (dest===paper && layer === selected) {
+        markSelected(el, layer);
+        if (layer.type === 'table') syncTableSizes(layer);
+    }
     return el;
 }
 
@@ -447,17 +526,24 @@ function printIssues(canvas, page, sheet) {
         const layer = layers.get(id);
         let field, problem;
         if (el.classList.contains('chart-error')) {
-            field = 'chartData';
+            field = el.dataset.problemField || 'chartData';
             problem = el.textContent;
         } else if (el.matches('.chart .graphic-body')) {
             // SVG clips long labels internally without changing the HTML scroll width.
             const svg = el.querySelector('svg');
             const outside = [...svg.querySelectorAll('text')].find(text => {
                 const box = text.getBBox();
-                return box.x < -1 || box.x + box.width > svg.viewBox.baseVal.width + 1;
+                // getBBox is in the text's own coordinates, including for the rotated y label.
+                const transforms = text.transform.baseVal;
+                const matrix = transforms.numberOfItems ? transforms.getItem(0).matrix : undefined;
+                const {width,height} = svg.viewBox.baseVal;
+                return [box.x,box.x+box.width].some(x=>[box.y,box.y+box.height].some(y=>{
+                    const point = new DOMPoint(x,y).matrixTransform(matrix);
+                    return point.x < -1 || point.x > width+1 || point.y < -1 || point.y > height+1;
+                }));
             });
             if (!outside) continue;
-            const title = outside === svg.querySelector('text') && layer.chartTitle;
+            const title = outside.classList.contains('chart-title');
             field = title ? 'chartTitle' : 'chartData';
             problem = (title ? '見出し' : 'グラフの文字') + 'が枠外です';
         } else if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
@@ -497,6 +583,9 @@ function checkOverflow() {
     warning.hidden = !issues.length;
     warning.textContent = issues.length === 1 ? issues[0].problem : issues.length + 'か所を確認';
     warning.onclick = issues.length ? () => editIssue(issues[0]) : null;
+    if ($('chartFeedback') && selected?.type === 'chart') {
+        $('chartFeedback').textContent = layerElement(selected)?.querySelector('.chart-error')?.textContent || '';
+    }
     updateFitButton();
 }
 
@@ -538,17 +627,48 @@ function fitSectionContent(layer) {
     if (changed) notify('本文に合わせて高さを広げました。「戻す」で元の配置に戻せます。');
 }
 
+function clippedFields(canvas) {
+    return [...canvas.querySelectorAll('[data-field], table, .graphic-caption, .chart-error')].map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
+        el.clientWidth && (el.classList.contains('chart-error') || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+}
+
+// Use the opposite edge when the control would disappear off the sheet.
+function placeRotationHandle(handle,layer) {
+    if (!handle) return;
+    const radius=(mobile.matches?16:12)/zoom;
+    const arm=layer.height/2+radius*2.6;
+    const a=layer.rotation*Math.PI/180;
+    const clearance=side=>{
+        const x=layer.x+layer.width/2+side*arm*Math.sin(a);
+        const y=layer.y+layer.height/2-side*arm*Math.cos(a);
+        return Math.min(x,y,model.canvas.width-x,model.canvas.height-y);
+    };
+    const top=clearance(1);
+    handle.classList.toggle('below',top<radius && clearance(-1)>top);
+}
+
 function markSelected(element, layer) {
     element.classList.add('selected');
     if (layer.locked) return;
     for (const pos of ['nw', 'ne', 'sw', 'se','n','s','w','e']) {
         const handle = document.createElement('span');
-        handle.className = 'resize-handle ' + pos;
+        handle.className = 'edit-handle resize-handle ' + pos;
         handle.dataset.resize = pos;
+        if (layer.rotation) {
+            const directions = ['n','ne','e','se','s','sw','w','nw'];
+            handle.style.cursor = directions[(directions.indexOf(pos) + Math.round(layer.rotation / 45) + 8) % 8] + '-resize';
+        }
         if (lockedWidth(layer,model) && (pos==='w'||pos==='e')) {
             handle.classList.add('fixed-handle');
             handle.title='クリックして横幅の固定を解除';
         }
+        element.append(handle);
+    }
+    if (layer.type === 'shape') {
+        const handle = document.createElement('span');
+        handle.className = 'edit-handle rotate-handle';
+        handle.title = 'ドラッグで回転（Shiftで15°刻み）';
+        placeRotationHandle(handle,layer);
         element.append(handle);
     }
 }
@@ -556,7 +676,7 @@ function markSelected(element, layer) {
 function select(layer) {
     if (preview) return;
     paper.querySelector('.selected')?.classList.remove('selected');
-    paper.querySelectorAll('.resize-handle').forEach(handle => handle.remove());
+    paper.querySelectorAll('.edit-handle').forEach(handle => handle.remove());
     selected = layer || null;
     if (selected) markSelected(layerElement(selected), selected);
     updateList();
@@ -564,23 +684,72 @@ function select(layer) {
     showPanel(selected ? 'edit' : 'paper');
 }
 
+// Nest rows without changing the artwork's stacking order or storing stale parent IDs.
+function layerGroups(project) {
+    const groups = new Map(), nested = new Set();
+    for (const block of project.layers) {
+        let items;
+        if (block.type === 'section') {
+            items = project.layers.filter(l=>isFigure(l) && contains(block,layerBounds(l))).sort((a,b) => {
+                const first = layerBounds(a), second = layerBounds(b);
+                return first.y - second.y || first.x - second.x;
+            });
+        } else if (block.type === 'title' && block.banner) {
+            items = project.layers.filter(l => ((l.type==='image' && l.badge) || l.type === 'affiliation') && contains(block,l));
+        } else continue;
+        groups.set(block, items.filter(l => !nested.has(l)));
+        items.forEach(l => nested.add(l));
+    }
+    const outside = sections(project).length ? project.layers.filter(l => isFigure(l) && !nested.has(l)) : [];
+    if (outside.length) groups.set(null, outside);
+    return { groups, nested, outside };
+}
+
+// Capture members once at the start of a move so passing over another
+// illustration cannot attach it to the moving section.
+function groupMotion(layer) {
+    if(layer.type!=='section' && !layer.banner)return;
+    const items=layerGroups(model).groups.get(layer);
+    if(!items?.length)return;
+    const offsets=items.map(child=>({child,dx:child.x-layer.x,dy:child.y-layer.y}));
+    return {
+        items,
+        locked:items.some(child=>child.locked),
+        follow() {
+            for(const {child,dx,dy} of offsets) {
+                child.x=layer.x+dx;
+                child.y=layer.y+dy;
+                applyGeometry(layerElement(child),child);
+            }
+        }
+    };
+}
+
+const fixedMemberMessage='中の要素が位置固定されています。固定を解除するとまとめて移動できます。';
+
 function updateList() {
     const host = $('layersList');
-    host.replaceChildren();
-    for (const layer of model.layers) {
+    const { groups, nested, outside } = layerGroups(model);
+    const rows = document.createDocumentFragment();
+    function makeRow(layer) {
         const row = document.createElement('div');
         row.className = 'layer-item';
+        const title = nameOf(layer);
         row.classList.toggle('active', selected === layer);
         row.classList.toggle('muted', !layer.visible);
         const action = (name, label, handler) => {
             const button = document.createElement('button');
             button.className = name;
             button.textContent = label;
-            button.title = name==='layer-name' ? label : label + ' ' + nameOf(layer);
+            button.title = name==='layer-name' ? label : label + ' ' + title;
+            if (name === 'layer-name') button.setAttribute('aria-pressed', String(selected === layer));
             button.addEventListener('click', handler);
             row.append(button);
         };
-        action('layer-name', nameOf(layer), () => select(layer));
+        action('layer-name', title, () => {
+            select(layer);
+            if (layer.visible) layerElement(layer).scrollIntoView({block:'nearest', inline:'nearest'});
+        });
         action('visibility-btn', layer.visible ? '隠す' : '表示', () => {
             layer.visible = !layer.visible;
             renderLayer(layer);
@@ -588,9 +757,38 @@ function updateList() {
             commit();
         });
         action('delete-btn', '削除', () => deleteLayer(layer));
-        host.append(row);
+        return row;
     }
+    for (const layer of model.layers) {
+        if (nested.has(layer)) continue;
+        const block = outside.includes(layer) ? null : layer;
+        if (!block && layer !== outside[0]) continue;
+        const items = groups.get(block);
+        if (!items) {
+            rows.append(makeRow(layer));
+            continue;
+        }
+        const group = document.createElement('div');
+        group.className = 'layer-group';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', block ? nameOf(block) : '項目外');
+        if (block) group.append(makeRow(block));
+        else {
+            const title = document.createElement('h3');
+            title.textContent = '項目外';
+            group.append(title);
+        }
+        if (items.length) {
+            const children = document.createElement('div');
+            children.className = 'layer-children';
+            for (const item of items) children.append(makeRow(item));
+            group.append(children);
+        }
+        rows.append(group);
+    }
+    host.replaceChildren(rows);
     if (!model.layers.length) host.textContent = '文字や図表を追加してください。';
+    if (!mobile.matches) host.querySelector('.active')?.scrollIntoView({block:'nearest'});
 }
 
 function deleteLayer(layer) {
@@ -650,6 +848,13 @@ function renderProperties() {
             input.min = pos ? 0 : key.endsWith('ize') ? 6 : 10;
             input.max = key.endsWith('ize') ? 300 : key==='strokeWidth' ? 30 : 4000;
             if (key==='strokeWidth') input.min=1;
+            if (key === 'rotation') {
+                input.min = -360;
+                input.max = 360;
+                input.step = 'any';
+                input.disabled = !!layer.locked;
+            }
+            if (pos && layer.type === 'shape') input.min = -4000;
         }
         if (kind === 'color') label.className = 'swatch';
         input.id = id;
@@ -658,13 +863,31 @@ function renderProperties() {
         if (['height','y'].includes(key) && layer.locked) input.disabled=true;
         input.value = layer[key] ?? '';
         input.oninput = () => {
+            if (key === 'tableData' && input.value.includes('\t')) {
+                input.value = layer.tableData;
+                return notify('表の列は半角カンマ（,）で区切ってください。');
+            }
             if (kind === 'number' && (!input.value || !input.checkValidity())) return;
             if (key==='height' && layer.type==='section') return;
+            if (key === 'chartType' || key === 'boxMode') {
+                const sample = layer.chartData === chartSample(layer);
+                layer[key] = input.value;
+                if (sample) layer.chartData = chartSample(layer);
+                renderLayer(layer);
+                renderProperties();
+                updateList();
+                commit();
+                return;
+            }
+            const move=['x','y'].includes(key) && groupMotion(layer);
+            if(move?.locked){syncGeometry();return notify(fixedMemberMessage);}
             if (['text','heading','content','tableData','number','caption'].includes(key)) editText(layer,key,input.value);
             else layer[key] = kind === 'number' ? input.valueAsNumber : input.value;
             if (key === 'width' && layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
             constrain(layer, model.canvas);
-            renderLayer(layer);
+            if(move)move.follow();
+            const element=renderLayer(layer);
+            if(['tableData','caption','number','fontSize'].includes(key))growTable(layer,element);
             updateList();
             commit(layer.id + key);
         };
@@ -675,15 +898,17 @@ function renderProperties() {
         };
         label.append(input);
         parent.append(label);
+        return input;
     }
     if (layer.type === 'image') {
-        action(layer.src ? '画像を差し替える' : '校章の画像を選ぶ', () => imagePicker(layer));
+        action(layer.src ? '画像を差し替える' : 'ロゴの画像を選ぶ', () => imagePicker(layer));
     } else if (layer.type === 'table') {
         const hint=document.createElement('p');
-        hint.className='howto'; hint.textContent='列の境界をダブルクリックすると幅、行の境界なら高さを内容に合わせます。';
+        hint.className='howto'; hint.textContent='罫線をドラッグして列幅・行の高さを変更できます。ダブルクリックすると内容に合わせます。';
         host.append(hint);
-        action('表全体を内容に合わせる',()=>fitTable(layer,'all'));
-        field('tableData', '表のデータ（タブまたはカンマ区切り）', 'textarea');
+        action('表全体を内容に合わせる',()=>fitTable(layer,'all')).disabled = !!layer.locked || !layer.visible;
+        field('tableData', '表のデータ（カンマ区切り）', 'textarea');
+        tableSizeControls(host, layer);
         field('fontSize', '文字サイズ', 'number');
         field('headingBackgroundColor', '見出しの色', 'color');
     } else if (layer.type === 'section') {
@@ -709,15 +934,67 @@ function renderProperties() {
         field('headingColor', '見出しの文字', 'color');
         field('contentColor', '本文の文字', 'color');
     } else if (layer.type === 'shape') {
-        field('shape','図形','select','shape',host,{rect:'四角形',ellipse:'楕円',triangle:'三角形',line:'直線',arrow:'矢印'});
+        const choices = document.createElement('div');
+        choices.className = 'shape-choices';
+        choices.setAttribute('role', 'group');
+        choices.setAttribute('aria-label', '図形の種類');
+        for (const [shape, name] of Object.entries(shapeNames)) {
+            const button = action(name, () => {
+                if (layer.shape === shape) return;
+                choices.querySelector('[aria-pressed=true]').setAttribute('aria-pressed','false');
+                button.setAttribute('aria-pressed','true');
+                layer.shape = shape;
+                renderLayer(layer);
+                updateList();
+                commit();
+            }, choices);
+            button.setAttribute('aria-pressed', String(layer.shape === shape));
+            const icon = shapeGraphic({shape, width:30, height:20, strokeWidth:2, color:'currentColor', noFill:true});
+            icon.setAttribute('aria-hidden','true');
+            button.prepend(icon);
+        }
+        host.append(choices);
+        const angle = group();
+        angle.classList.add('rotation-tools');
+        const rotation = field('rotation', '回転角度（°）', 'number', 'rotation', angle);
+        action('右に90°回転', () => {
+            rotation.value = (layer.rotation + 90) % 360;
+            rotation.dispatchEvent(new Event('input'));
+            syncGeometry();
+        }, angle).disabled = !!layer.locked;
+        field('text', '図形内の文字', 'textarea', 'shapeText');
+        field('fontSize', '文字サイズ', 'number');
+        field('textColor', '文字色', 'color');
         field('color','線の色','color','strokeColor');
         field('strokeWidth','線の太さ','number');
         field('backgroundColor','塗りの色','color');
         action(layer.noFill?'塗りを戻す':'塗りなし',()=>{layer.noFill=!layer.noFill;draw();commit();});
     } else if (layer.type === 'chart') {
-        field('chartType','種類','select','chartType',host,{bar:'棒グラフ',line:'折れ線グラフ'});
-        field('chartTitle','グラフ内の見出し・単位','text');
-        field('chartData','区分と数値（1行目は列名）','textarea');
+        field('chartType','種類','select','chartType',host,chartNames);
+        if (layer.chartType === 'box') {
+            field('boxMode','入力形式','select','boxMode',host,{raw:'測定値',summary:'五数要約'});
+        }
+        field('chartTitle','グラフのタイトル（任意）','text');
+        const data = field('chartData',layer.chartType==='scatter'?'X値とY値（1行目は軸名）':'区分と数値（1行目は列名）','textarea');
+        const hint = document.createElement('p');
+        hint.className = 'howto';
+        hint.textContent = chartHelp(layer);
+        const feedback = document.createElement('p');
+        feedback.id = 'chartFeedback';
+        feedback.setAttribute('role','status');
+        feedback.textContent = layerElement(layer).querySelector('.chart-error')?.textContent || '';
+        host.append(hint,feedback);
+        const axes = group();
+        const xLabel = field('xAxisLabel','横軸名・単位','text','xAxisLabel',axes);
+        const yLabel = field('yAxisLabel','縦軸名・単位','text','yAxisLabel',axes);
+        const suggest = () => {
+            const {x,y} = chartAxes({...layer,xAxisLabel:'',yAxisLabel:''}, chartRows(layer.chartData)[0]);
+            xLabel.placeholder = x || '1列目の名前';
+            yLabel.placeholder = y || '2列目の名前';
+        };
+        suggest();
+        data.addEventListener('input',suggest);
+        if (['bar','box'].includes(layer.chartType)) annotationControls(host,layer,data);
         field('color','グラフの色','color','chartColor');
         field('fontSize','文字サイズ','number');
     } else {
@@ -737,7 +1014,13 @@ function renderProperties() {
         field('caption','キャプション','text');
     }
     if(['table','shape','chart'].includes(layer.type))
-        action('この要素をSVGで保存',()=>{clearGuides();download(exportSVG(layerElement(layer),layer.width,layer.height),'svg');});
+        action('この要素をSVGで保存',()=>{
+            clearGuides();
+            const issue=layerElement(layer).querySelector('.chart-error');
+            if(issue)return notify(issue.textContent);
+            const { width, height } = layerBounds(layer);
+            download(exportSVG(layerElement(layer),width,height),'svg');
+        }).disabled=!layer.visible;
     if (layer.type==='section'||layer.type==='title')
         action(lockedWidth(layer,model)?'横幅の固定を解除':'横幅を固定',toggleWidthLock);
     const pos = group();
@@ -757,7 +1040,7 @@ function renderProperties() {
     action('最前面へ', () => reorder(true), order);
     action('最背面へ', () => reorder(false), order);
     const tools = group();
-    action('複製', () => insert({ ...layer, x: layer.x + 20, y: layer.y + 20 }), tools);
+    action('複製', () => duplicateLayer(layer), tools);
     action(layer.locked ? '固定解除' : '位置を固定', () => {
         layer.locked = !layer.locked;
         select(layer);
@@ -769,19 +1052,24 @@ function renderProperties() {
 
 function syncGeometry() {
     if (!selected) return;
-    for (const input of all('#propertiesContent input[type=number]')) input.value = selected[input.dataset.key];
+    for (const input of all('#propertiesContent input[type=number][data-key]')) input.value = selected[input.dataset.key];
+    if (selected.type === 'table') syncTableSizes(selected);
 }
 
-function insert(definition) {
+function duplicateLayer(layer) {
+    insert({ ...layer, x: layer.x + 20, y: layer.y + 20 },true);
+}
+
+function insert(definition,copy=false) {
     const layout=model.settings.layout;
-    if(definition.type==='table'){
+    if(!copy && definition.type==='table'){
         const palette=sharedColors(model);
         definition.headingBackgroundColor=palette.headingBackgroundColor;
         definition.headingColor=palette.headingColor;
         definition.fontFamily=layout.tableFont||font;
         definition.fontSize=layout.tableSize||Math.max(6,Math.round(20*sizedRatio(model)));
     }
-    if(definition.type==='text' || definition.type==='section'){
+    if(!copy && (definition.type==='text' || definition.type==='section')){
         if(layout.bodySize)definition.fontSize=layout.bodySize;
         if(layout.bodyFont)definition.fontFamily=layout.bodyFont;
     }
@@ -798,10 +1086,11 @@ function insertionBox(kind) {
     const { width, height } = model.canvas;
     const desired = Math.round({ text: 68, table: 154, image: 285, section: 220, chart:310, shape:115 }[kind]*sizedRatio(model));
     const visible = model.layers.filter(item => item.visible);
-    const priority = item => item === selected ? 0 : /結果|検証|改善案|方法/.test(item.heading) ? 1 : 2;
+    const priority = item => item === selected ? 0 :
+        /結果|検証|作品の概要/.test(item.heading) ? 1 : /改善案|方法/.test(item.heading) ? 2 : 3;
     const panels = visible.filter(item => item.type === 'section' && !item.summary)
         .sort((a, b) => priority(a) - priority(b) || b.height - a.height);
-    const occupied = visible.filter(item => item.type !== 'section').sort((a, b) => a.y - b.y);
+    const occupied = visible.filter(item => item.type !== 'section').map(layerBounds).sort(byTop);
     if (!panels.length) panels.push({ x: 0, y: 0, width, height, headingHeight: 0 });
     for (const panel of panels) {
         const inset = Math.round(panel.width * .04);
@@ -879,15 +1168,40 @@ function pointerStart(event) {
     const element = event.target.closest('.poster-element');
     if (!element) return select(null);
     const layer = model.layers.find(l => l.id === element.dataset.layerId);
-    if(event.target.closest('table') && tableEdge(event,layer))return;
+    const edge = tableEdge(event, layer);
     if(event.target.classList.contains('fixed-handle')) {toggleWidthLock();return;}
     const resize = event.target.dataset.resize;
-    const field = event.target.closest('[data-field]');
+    const field = event.target.closest('[data-field]') ||
+        (layer.type === 'shape' && !event.target.closest('.edit-handle') && element.querySelector('.shape-text'));
     const wasSelected = layer === selected;
     if (!wasSelected) select(layer);
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, layer, element,
-        start: { ...layer }, resize, field, wasSelected, moved: false, original:layer.type==='section'?snapshot(model):null };
-    paper.setPointerCapture(event.pointerId);
+        start: { ...layer }, resize, field, wasSelected, moved: false, group:resize?null:groupMotion(layer),
+        original:layer.type==='section'?snapshot(model):null };
+    if (event.target.classList.contains('rotate-handle')) {
+        const box = element.getBoundingClientRect();
+        const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+        pointer.angle = (x, y) => Math.atan2(y - cy, x - cx) * 180 / Math.PI;
+    }
+    if (edge) {
+        pointer.edge = edge;
+        pointer.dimensions = tableDimensions(element.querySelector('table'));
+        // Keep click events on the same cell for double-click auto-fit.
+        event.target.setPointerCapture(event.pointerId);
+    } else paper.setPointerCapture(event.pointerId);
+}
+
+function resizeRotated(layer, start, resize, dx, dy) {
+    const radians = start.rotation * Math.PI / 180;
+    const c = Math.cos(radians), s = Math.sin(radians);
+    const horizontal = resize.includes('w') ? -1 : resize.includes('e') ? 1 : 0;
+    const vertical = resize.includes('n') ? -1 : resize.includes('s') ? 1 : 0;
+    // Measure the drag on the rotated axes, keeping the opposite edge anchored.
+    layer.width = bound(Math.round(start.width + horizontal * (c * dx + s * dy)), 10, model.canvas.width);
+    layer.height = bound(Math.round(start.height + vertical * (c * dy - s * dx)), 10, model.canvas.height);
+    const dw = layer.width - start.width, dh = layer.height - start.height;
+    layer.x = start.x + (c * horizontal * dw - s * vertical * dh - dw) / 2;
+    layer.y = start.y + (s * horizontal * dw + c * vertical * dh - dh) / 2;
 }
 
 function pointerMove(event) {
@@ -896,9 +1210,28 @@ function pointerMove(event) {
     const dx = (event.clientX - pointer.x) / zoom;
     const dy = (event.clientY - pointer.y) / zoom;
     if (!pointer.moved && Math.hypot(dx, dy) * zoom < 4) return;
+    if(pointer.group?.locked) {
+        notify(fixedMemberMessage);
+        pointer=null;
+        return;
+    }
     pointer.moved = true;
+    if (pointer.edge) {
+        sizeTablePart(layer, element, start, pointer.dimensions, pointer.edge, pointer.edge[0] === 'col' ? dx : dy);
+        return;
+    }
+    if (pointer.angle) {
+        const step = event.shiftKey ? 15 : 1;
+        const delta = pointer.angle(event.clientX, event.clientY) - pointer.angle(pointer.x, pointer.y);
+        layer.rotation = (Math.round((start.rotation + delta) / step) * step % 360 + 360) % 360;
+        applyGeometry(element, layer);
+        syncGeometry();
+        return;
+    }
     const fixed=lockedWidth(layer,model);
-    if (resize) {
+    if (resize && start.rotation) {
+        resizeRotated(layer, start, resize, dx, dy);
+    } else if (resize) {
         const left=resize.includes('w'), top=resize.includes('n');
         if (!fixed && (left||resize.includes('e'))) {
             layer.width=bound(start.width+(left?-dx:dx),10,left?start.x+start.width:model.canvas.width-start.x);
@@ -913,7 +1246,8 @@ function pointerMove(event) {
         layer.y=start.y+dy;
     }
     constrain(layer,model.canvas);
-    alignLayer(layer,start,resize,event.shiftKey);
+    alignLayer(layer,start,resize,event.shiftKey || (resize && start.rotation),pointer.group?.items);
+    pointer.group?.follow();
     if(layer.type==='section' && resize?.includes('s')) {
         const next=snapshot(pointer.original);
         const copy=next.layers.find(l=>l.id===layer.id);
@@ -944,7 +1278,7 @@ function pointerMove(event) {
 function pointerFinish(event) {
     if (!pointer || pointer.id !== event.pointerId) return;
     clearGuides();
-    const { layer, moved, field, wasSelected, resize, start, original, failure } = pointer;
+    const { layer, moved, field, wasSelected, resize, start, original, failure, angle, group } = pointer;
     pointer = null;
     if(original && (event.type==='pointercancel'||failure)) {
         model=original;selected=model.layers.find(l=>l.id===layer.id);draw();
@@ -953,9 +1287,14 @@ function pointerFinish(event) {
     }
     if (event.type === 'pointercancel') {
         Object.assign(layer, start);
+        group?.follow();
         renderLayer(layer);
         syncGeometry();
     } else if (moved) {
+        if (angle) {
+            constrain(layer, model.canvas);
+            syncGeometry();
+        }
         if (original && model.settings.layout.autoGap && !resize) {
             try{autoAdjust(model,false);}
             catch(e){
@@ -963,7 +1302,10 @@ function pointerFinish(event) {
                 draw();notify(e.message);return;
             }
             draw();
-        } else renderLayer(layer);
+        } else {
+            renderLayer(layer);
+            updateList();
+        }
         commit();
     } else if (layer.badge && !layer.src) {
         imagePicker(layer);
@@ -1011,6 +1353,11 @@ function shortcuts(event) {
         moveHistory(key === 'y' || event.shiftKey ? 1 : -1);
     }
     if (!selected) return;
+    if (modifier && key==='d' && !event.altKey) {
+        event.preventDefault();
+        duplicateLayer(selected);
+        return;
+    }
     if (key === 'delete' || key === 'backspace') {
         event.preventDefault();
         deleteLayer(selected);
@@ -1020,10 +1367,14 @@ function shortcuts(event) {
     if (!dir || selected.locked) return;
     event.preventDefault();
     if (dir[0] && lockedWidth(selected,model)) return;
+    const group=groupMotion(selected);
+    if(group?.locked)return notify(fixedMemberMessage);
     selected.x += dir[0] * (event.shiftKey ? 10 : 1);
     selected.y += dir[1] * (event.shiftKey ? 10 : 1);
     constrain(selected, model.canvas);
+    group?.follow();
     renderLayer(selected);
+    updateList();
     syncGeometry();
     commit(selected.id + 'move');
 }
@@ -1035,6 +1386,7 @@ function toggleFocus() {
 }
 
 function togglePreview() {
+    if (preview && document.body.classList.contains('studio-viewer')) return;
     if (!preview) select(null);
     preview = !preview;
     document.body.classList.toggle('preview', preview);
@@ -1046,13 +1398,20 @@ function togglePreview() {
 
 function exportSettings() {
     const format = $('exportFormat').value;
-    const svg = format === 'svg';
     if (!exportButton.disabled) {
-        const target = !model.peer ? '' : format === 'pdf' ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
+        const target = !model.peer ? '' : ['pdf','pptx','canva'].includes(format) ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
         exportButton.textContent = target + 'ダウンロード';
     }
-    $('exportQuality').disabled=svg;
-    if(svg){$('exportSize').textContent='図形・グラフ・文字を拡大できます。';return 1;}
+    const tips = {
+        svg: '図形・グラフ・文字を拡大できます。',
+        pptx: '用紙ごとに1スライドを作ります。文字・図形・表を編集できます。箱ひげ図や注記付きグラフなどは図形と文字に分かれます。',
+        canva: 'ダウンロードした .pptx をCanvaにアップロードしてください。表やグラフは文字と図形に分かれます。フォントや配置が変わる場合があります。'
+    };
+    $('exportQuality').disabled = !!tips[format];
+    if (tips[format]) {
+        $('exportSize').textContent = tips[format];
+        return 1;
+    }
     const { width, height } = model.canvas;
     const scale = { low: 1, medium: 2, high: 4 }[$('exportQuality').value];
     const maxScale = Math.floor(Math.sqrt(33554432 / (width * height)));
@@ -1079,26 +1438,24 @@ function measurePrintIssues(pages) {
 
 function showExport() {
     $('notification').hidden = true;
-    const warnings = [];
+    const review = inspectPoster();
     const list = $('exportIssues');
-    const pages = sheets();
     const prefix = i => model.peer ? (i + 1) + '枚目　' : '';
     list.replaceChildren();
-    pages.forEach((page, i) => {
-        if (!page.layers.some(l => l.visible && !(l.badge && !l.src))) warnings.push(prefix(i) + '空白の用紙です。');
-    });
-    for (const issue of measurePrintIssues(pages)) {
+    for (const issue of review.printIssues) {
         const button = document.createElement('button');
         button.textContent = prefix(issue.sheet) + issue.label + '　' + issue.problem;
         button.onclick = () => editIssue(issue);
         list.append(button);
     }
-    if (list.childElementCount) warnings.push('印刷前に確認してください。項目を選ぶと編集に戻れます。');
-    if (!$('sizeError').hidden) warnings.push('用紙サイズは変更前の寸法です。');
-    $('exportWarning').textContent = warnings.join(' ');
     $('printBtn').textContent = model.peer ? '2枚とも印刷・PDF保存' : '印刷・PDF保存';
     $('exportPaper').textContent = $('paperInfo').textContent + (model.peer ? '　全2枚' : '');
-    exportSettings();
+    const update = () => {
+        updateExportReview(review);
+        exportSettings();
+    };
+    $('exportFormat').onchange = update;
+    update();
     exportDialog.showModal();
     exportDialog.scrollTop = 0;
 }
@@ -1109,6 +1466,11 @@ async function exportPoster() {
     button.disabled = true;
     button.textContent = '出力中…';
     try {
+        if (format === 'pptx' || format === 'canva') {
+            download(await editablePresentation(format), 'pptx');
+            $('exportModal').close();
+            return;
+        }
         if (format==='svg'){
             await document.fonts.ready;
             download(exportSVG(paper,model.canvas.width,model.canvas.height,model.canvas.background),'svg');
@@ -1133,7 +1495,7 @@ async function exportPoster() {
                 doc.body.replaceChildren(copy);
                 copy.style.transform = 'none';
                 copy.classList.remove('grid');
-                copy.querySelectorAll('.resize-handle, .empty-badge').forEach(node => node.remove());
+                copy.querySelectorAll('.edit-handle, .empty-badge').forEach(node => node.remove());
                 copy.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
             }
         });
@@ -1167,54 +1529,15 @@ function updateMobile() {
 
 function bindControls() {
     bindType();bindBulk();bindEditor();
-    $('addChartBtn').onclick=()=>insert({type:'chart',name:'グラフ',chartType:'bar',chartTitle:'',
-        chartData:'場所,地表面温度（℃）\n日なた,39\n木陰,31',color:'#145a87',fontSize:Math.round(19*sizedRatio(model)),...insertionBox('chart')});
-    $('addShapeBtn').onclick=()=>insert({type:'shape',name:'図形',shape:'rect',strokeWidth:4,color:'#145a87',backgroundColor:'#dceeff',...insertionBox('shape')});
-    $('studyChoices').innerHTML = $('templateChoices').innerHTML;
-    function miniature(sample) {
-        const frame = document.createElement('span');
-        frame.className = 'miniature';
-        frame.setAttribute('aria-hidden', 'true');
-        frame.style.aspectRatio = sample.canvas.width + '/' + sample.canvas.height;
-        frame.style.backgroundColor = sample.canvas.background;
-        for (const layer of sample.layers) {
-            if (!['title', 'section'].includes(layer.type)) continue;
-            const box = document.createElement('span');
-            const percent = (n, full) => n * 100 / full + '%';
-            box.style.left = percent(layer.x, sample.canvas.width);
-            box.style.top = percent(layer.y, sample.canvas.height);
-            box.style.width = percent(layer.width, sample.canvas.width);
-            box.style.height = percent(layer.height, sample.canvas.height);
-            box.style.backgroundColor = layer.backgroundColor || (layer.flat ? '#f1f1f1' : '#fff');
-            box.style.borderColor = layer.headingBackgroundColor || layer.backgroundColor;
-            frame.append(box);
-        }
-        return frame;
-    }
-    for (const button of all('#newChoices [data-template]')) {
-        const sample = newPoster(button.dataset.template);
-        const spread = document.createElement('span');
-        spread.className = 'template-sheets';
-        spread.append(miniature(sample));
-        if (sample.peer) spread.append(miniature(sample.peer));
-        button.prepend(spread);
-    }
-    function chooseTemplate(finalOnly) {
-        const dialog = /** @type {HTMLDialogElement} */ ($('newDialog'));
-        dialog.classList.toggle('final-only', finalOnly);
-        dialog.setAttribute('aria-labelledby', finalOnly ? 'finalHeading' : 'templateHeading');
-        dialog.showModal();
-        const first = dialog.querySelector(finalOnly ? '[data-template=final2]' : '[data-template=main]');
-        if (first instanceof HTMLButtonElement) first.focus();
-        dialog.scrollTop = 0;
-    }
-    $('finalTemplates').onclick = () => chooseTemplate(true);
-    $('browseTemplates').onclick = () => chooseTemplate(false);
-    all('[data-template]').forEach(button => {
-        button.onclick = () => startTemplate(button.dataset.template);
-    });
+    $('addChartBtn').onclick=()=>insert({type:'chart',name:'グラフ',chartType:'bar',boxMode:'raw',chartTitle:'',
+        chartData:chartSample({chartType:'bar'}),color:'#145a87',fontSize:Math.round(19*sizedRatio(model)),...insertionBox('chart')});
+    $('addShapeBtn').onclick=()=>insert({type:'shape',name:'図形',shape:'rect',rotation:0,strokeWidth:4,
+        text:'',textColor:ink,fontSize:Math.round(20*sizedRatio(model)),color:'#145a87',backgroundColor:'#dceeff',...insertionBox('shape')});
+    bindTemplatePicker();
+    $('studioGuideBtn').hidden = studioMode;
+    $('studioGuideBtn').onclick = () => $('studioGuide').showModal();
+    $('downloadForStudio').onclick = saveProject;
     all('[data-view]').forEach(button => button.onclick = () => showPanel(button.dataset.view));
-    $('newBtn').onclick = () => chooseTemplate(false);
     $('saveProjectBtn').onclick = saveProject;
     $('importBtn').onclick = () => $('projectImport').click();
     $('projectImport').onchange = async e => {
@@ -1246,7 +1569,8 @@ function bindControls() {
                 ...box, type, name: button.textContent, height: title ? 100 : 60,
                 text: title ? '研究タイトル' : '発表者名・所属',
                 textAlign: 'center', fontSize: title ? 36 : 24, fontWeight: 'bold',
-                color: title ? '#ffffff' : ink, backgroundColor: title ? navy : '#ffffff'
+                color: title ? sharedColors(model).headingColor : ink,
+                backgroundColor: title ? sharedColors(model).headingBackgroundColor : '#ffffff'
             });
             return;
         }
@@ -1259,7 +1583,7 @@ function bindControls() {
             fontSize:Math.round(21*ratio),headingSize:Math.round(25*ratio),...sharedColors(model)});
     });
     $('addTableBtn').onclick = () => insert({
-        type: 'table', name: '表', ...insertionBox('table'), tableData: '項目\t値\nA\t12\nB\t18', fontSize: 20, headingBackgroundColor: navy
+        type: 'table', name: '表', ...insertionBox('table'), tableData: '項目,値\nA,12\nB,18', fontSize: 20, headingBackgroundColor: navy
     });
     $('addImageBtn').onclick = () => imagePicker();
     $('imageUpload').onchange = e => { uploadImage(e.target.files[0]); e.target.value = ''; };
@@ -1327,9 +1651,14 @@ function bindControls() {
     $('redoBtn').onclick = () => moveHistory(1);
     $('previewBtn').onclick = togglePreview;
     $('exportBtn').onclick = showExport;
-    $('exportQuality').onchange = $('exportFormat').onchange = exportSettings;
-    $('cancelExport').onclick = () => exportDialog.close();
-    exportButton.onclick = exportPoster;
+    $('preflightBtn').onclick = showPreflight;
+    $('reviewExport').onclick = () => {
+        $('exportModal').close();
+        showPreflight();
+    };
+    $('exportQuality').onchange = exportSettings;
+    $('cancelExport').onclick = () => $('exportModal').close();
+    $('confirmExport').onclick = exportPoster;
     $('printBtn').onclick = () => {
         exportDialog.close();
         window.print();
@@ -1357,6 +1686,9 @@ function init() {
     historyIndex = 0;
     savedState = projectHistory[0];
     updateHistory();
+    // The Studio integration owns persistence and access checks. A standalone
+    // tab's recovery copy must never become a shared document.
+    if (studioMode) return;
     let pendingDraft;
     try {
         pendingDraft = sessionStorage.getItem(draftKey);

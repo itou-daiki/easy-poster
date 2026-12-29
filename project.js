@@ -5,86 +5,135 @@ const papers = {
 };
 const navy = '#050a30';
 const ink = '#17202c';
-const bound = (n, min, max) => Math.max(min, Math.min(n, max));
-const font = 'Noto Sans JP';
-const sectionTitles = ['背景', '予備調査', '研究方法', '結果', 'まとめと今後の課題', '引用参考文献'];
-const sizes = { a0: [841, 1189], a2: [420, 594], a3: [297, 420], a4: [210, 297], letter: [215.9, 279.4] };
-
-// Each row describes a separate editable panel. [column, top, bottom, label, tab width]
-const templates = {
-    main: [
-        [0, 204, 369, 'Ⅰ　問題提起'],
-        [0, 403, 775, 'Ⅱ　フィールドワーク／先行研究'],
-        [0, 809, 1150, 'Ⅲ　専門家からの意見'],
-        [0, 1184, 1648, 'Ⅳ　リサーチクエスチョンと探究計画'],
-        [1, 204, 1000, 'Ⅴ　実践／検証及びその結果'],
-        [1, 1027, 1377, 'Ⅵ　今後の課題'],
-        [1, 1404, 1650, '引用参考文献']
-    ],
-    pre: [
-        [2, 192, 289, '概要', 170],
-        [0, 308, 969, 'Ⅰ　日田の課題', 509],
-        [0, 989, 1652, 'Ⅱ　事例研究', 509],
-        [1, 308, 878, 'Ⅲ　改善案', 509],
-        [1, 903, 1381, 'Ⅳ　本探究に向けたRQと探究計画', 509],
-        [1, 1404, 1652, '引用参考文献', 509]
-    ],
-    plan: [
-        [0, 209, 868, 'Ⅰ　背景・研究動機'],
-        [0, 902, 1115, 'Ⅱ　リサーチクエスチョン'],
-        [0, 1142, 1650, 'Ⅲ　仮説'],
-        [1, 209, 868, 'Ⅳ　研究方法'],
-        [1, 902, 1378, 'Ⅴ　研究計画'],
-        [1, 1404, 1650, '引用参考文献']
-    ],
-    academic: sectionTitles.map((title, i) => {
-        const top = 204 + i % 3 * 490;
-        return [Math.floor(i / 3), top, top + 466, title];
-    })
+// A design changes paper and heading treatments independently of the layout
+// template, font settings, chart series and any manually positioned artwork.
+const posterDesigns = {
+    classic: {name:'標準',paper:'#d9d9d9',head:navy,text:'#ffffff',rounded:true},
+    ink: {name:'墨',paper:'#ffffff',head:'#ffffff',text:'#192630',accent:'#253640',rule:'underline'},
+    leaf: {name:'若葉',paper:'#f0f6f1',head:'#d5eee3',text:'#0c493e',accent:'#13795e',rule:'side'},
+    ocean: {name:'群青',paper:'#edf3fb',head:'#153e83',text:'#ffffff',accent:'#38bed5',rule:'underline'},
+    clay: {name:'茜',paper:'#faf1e7',head:'#862f43',text:'#ffffff',accent:'#eda654',rule:'inset',rounded:true}
 };
 
-function createPoster(template = 'main') {
-    if (template==='final2' || template==='final3') return finalPoster(template);
-    if (Object.hasOwn(researchLayouts, template)) return researchPoster(template);
-    const blank = template === 'blank';
-    const project = {
-        version: '2.0.0',
-        metadata: { title: '無題のポスター', tool: 'easyPoster' },
-        canvas: { width: 1191, height: 1684, background: blank ? '#ffffff' : '#d9d9d9' },
-        layers: [],
-        settings: {
-            template, size: 'a2', layerCounter: 0,
-            layout: { orientation: 'portrait', columns: blank ? 1 : 2, columnGap: 25 },
-            grid: { enabled: true, showGuides: false, snapDistance: 6, gridSize: 20 }
+function applyDesign(page,key) {
+    const design=posterDesigns[key];
+    page.canvas.background=design.paper;
+    Object.assign(page.settings.layout,{design:key,rounded:!!design.rounded});
+    recolor(page,{headingBackgroundColor:design.head,headingColor:design.text,contentColor:ink});
+}
+const bound = (n, min, max) => Math.max(min, Math.min(n, max));
+const font = 'Noto Sans JP';
+const chartNames = {bar:'棒グラフ', line:'折れ線グラフ', box:'箱ひげ図', scatter:'散布図', dot:'ドットプロット'};
+const sizes = { a0: [841, 1189], a2: [420, 594], a3: [297, 420], a4: [210, 297], letter: [215.9, 279.4] };
+
+// Each block specifies a column (or the full width) and two lines on a
+// 24-row grid. Its order in the array is also its reading order in the list.
+const posterTemplates = {
+    study: {
+        name:'研究の基本', description:'背景から結論までを\n2段に整理', design:'classic', columns:2,
+        pages:[[
+            [0,0,4,'Ⅰ　背景と目的'], [0,4,10,'Ⅱ　先行研究'],
+            [0,10,16,'Ⅲ　研究の問いと仮説'], [0,16,24,'Ⅳ　研究方法'],
+            [1,0,14,'Ⅴ　結果'], [1,14,20,'Ⅵ　考察と結論'], [1,20,24,'引用参考文献']
+        ]]
+    },
+    comparison: {
+        name:'比較実験', description:'条件Aと条件Bの結果を\n左右に並べて比較', design:'ocean', columns:2,
+        pages:[[
+            [0,0,5,'Ⅰ　目的と仮説'], [1,0,5,'Ⅱ　実験方法'],
+            [0,5,15,'Ⅲ　条件Aの結果'], [1,5,15,'Ⅳ　条件Bの結果'],
+            ['full',15,20,'Ⅴ　結果の比較と考察'], [0,20,24,'Ⅵ　結論'], [1,20,24,'引用参考文献']
+        ]]
+    },
+    survey: {
+        name:'調査・観察', description:'地図やグラフを\n紙面中央に大きく配置', design:'leaf', columns:3,
+        pages:[[
+            [0,0,6,'Ⅰ　調査の問い'], [1,0,6,'Ⅱ　対象と期間'], [2,0,6,'Ⅲ　調査方法'],
+            ['full',6,18,'Ⅳ　調査結果'],
+            [0,18,24,'Ⅴ　考察'], [1,18,24,'Ⅵ　結論と課題'], [2,18,24,'引用参考文献']
+        ]]
+    },
+    development: {
+        name:'制作・開発', description:'作品を上段に置き、\n設計や改善の過程を紹介', design:'clay', columns:2,
+        pages:[[
+            ['full',0,9,'Ⅰ　作品の概要'],
+            [0,9,15,'Ⅱ　解決したい課題'], [0,15,24,'Ⅲ　設計と工夫'],
+            [1,9,16,'Ⅳ　試作と評価'], [1,16,21,'Ⅴ　改善点と今後の展望'], [1,21,24,'参考資料']
+        ]]
+    },
+    report: {
+        name:'詳細な研究報告', description:'1枚目に背景と方法、\n2枚目に結果と考察', design:'ink', columns:2,
+        pages:[[
+            [0,0,13,'Ⅰ　研究の背景と先行研究'], [0,13,24,'Ⅱ　目的と仮説'],
+            [1,0,15,'Ⅲ　研究方法'], [1,15,24,'Ⅳ　分析方法']
+        ],[
+            ['full',0,11,'Ⅴ　結果'],
+            [0,11,20,'Ⅵ　考察'], [0,20,24,'謝辞'],
+            [1,11,18,'Ⅶ　結論と今後の課題'], [1,18,24,'引用参考文献']
+        ]]
+    }
+};
+
+// Old projects contain their complete layout. Only the original key is
+// needed for a round trip, never reconstruct sections from a retired preset.
+const legacyTemplates = new Set(['main','pre','plan','academic','z','n','n2','n2summary','wide2','wide3','final2','final3']);
+
+function emptyPoster() {
+    return {
+        version:'2.0.0', metadata:{title:'無題のポスター',tool:'easyPoster'},
+        canvas:{width:papers.a0[0],height:papers.a0[1],background:'#ffffff'}, layers:[],
+        settings:{
+            template:'blank', size:'a0', layerCounter:0,
+            layout:{orientation:'portrait',columns:1,columnGap:25,design:'classic',margin:20,autoDistance:36},
+            grid:{enabled:true,showGuides:false,snapDistance:6,gridSize:20}
         }
     };
-    if (blank) return project;
-    addLayer(project, {
-        type: 'title', name: '題名', x: 30, y: 43, width: 1131, height: 140,
-        text: '研究タイトル', fontSize: 34, fontWeight: 'bold', color: '#ffffff',
-        textAlign: 'center', backgroundColor: navy, banner: true
-    });
-    addLayer(project, {
-        type: 'affiliation', name: '所属・班・発表者', x: 166, y: 131, width: 970, height: 44,
-        text: '学校名　　学年・班　　発表者名', fontSize: 19, fontWeight: 'bold',
-        color: '#ffffff', textAlign: template === 'main' ? 'left' : 'center'
-    });
-    addLayer(project, { type: 'image', badge: true, name: '校章', src: '', x: 45, y: 66, width: 100, height: 100 });
-    for (const [column, y, bottom, heading, tabWidth] of templates[template]) {
-        addLayer(project, {
-            type: 'section', name: heading, heading, content: '',
-            x: column === 1 ? 608 : 30, y, width: column === 2 ? 1131 : 553,
-            height: bottom - y, columnIndex: column, tabWidth: tabWidth || 553,
-            summary: column === 2, centered: heading === '引用参考文献',
-            fontSize: 21, headingSize: column === 2 ? 28 : 25, headingHeight: template === 'pre' ? 57 : 61,
-            headingColor: '#ffffff', headingBackgroundColor: navy, contentColor: ink
+}
+
+function templatePage(key,blocks,pageIndex) {
+    const page=emptyPoster();
+    const {columns,design}=posterTemplates[key];
+    page.settings.template=key;
+    const layout=page.settings.layout;
+    layout.columns=columns;
+    layout.columnGap=40;
+    const {width,height}=page.canvas;
+    const margin=Math.round(layout.margin*72/25.4), inner=width-2*margin;
+    const gap=layout.autoDistance;
+    let top=margin;
+    if(pageIndex===0) {
+        const banner=284;
+        addLayer(page,{
+            type:'title',name:'題名',text:'研究タイトル',banner:true,
+            x:margin,y:margin,width:inner,height:banner,fontSize:68,fontWeight:'bold',textAlign:'center'
+        });
+        addLayer(page,{
+            type:'affiliation',name:'発表者・所属',text:'発表者名・所属',fontSize:38,fontWeight:'bold',
+            textAlign:'center',x:margin+240,y:margin+178,width:inner-480,height:86
+        });
+        addLayer(page,{type:'image',badge:true,name:'ロゴ',src:'',x:margin+32,y:margin+42,width:200,height:200});
+        top+=banner+gap;
+    }
+    const x=i=>margin+Math.round(i*(inner+layout.columnGap)/columns);
+    const y=i=>top+Math.round(i*(height-margin-top+gap)/24);
+    for(const [column,start,end,heading] of blocks) {
+        const full=column==='full', left=full?margin:x(column);
+        const w=full?inner:x(column+1)-layout.columnGap-left;
+        addLayer(page,{
+            type:'section',name:heading,heading,content:'',x:left,y:y(start),
+            width:w,height:y(end)-y(start)-gap,tabWidth:w,headingHeight:120,
+            headingSize:columns===3 && !full?43:50,fontSize:42,centered:heading==='引用参考文献'
         });
     }
-    if (template === 'academic') {
-        addLayer(project, { type: 'table', name: '結果の表', x: 632, y: 410, width: 505, height: 225,
-            tableData: '調査項目\t測定結果\n項目A\t—\n項目B\t—', fontSize: 21, headingBackgroundColor: navy });
-    }
-    return project;
+    applyDesign(page,design);
+    return page;
+}
+
+function newPoster(key='study') {
+    if(key==='blank')return emptyPoster();
+    const [first,second]=posterTemplates[key].pages.map((blocks,index)=>templatePage(key,blocks,index));
+    if(second)Object.assign(first,{peer:second,pageIndex:0});
+    return first;
 }
 
 function addLayer(project, definition) {
@@ -97,11 +146,26 @@ function addLayer(project, definition) {
     return layer;
 }
 
+// Store the editable, unrotated size. Layout and export use the visible frame.
+function layerBounds(layer) {
+    if (!layer.rotation) return layer;
+    const radians = layer.rotation * Math.PI / 180;
+    const c = Math.abs(Math.cos(radians)), s = Math.abs(Math.sin(radians));
+    const width = +(layer.width * c + layer.height * s).toFixed(6);
+    const height = +(layer.width * s + layer.height * c).toFixed(6);
+    return { x: layer.x + (layer.width - width) / 2, y: layer.y + (layer.height - height) / 2, width, height };
+}
+
 function constrain(layer, canvas) {
     layer.width = bound(Math.round(layer.width), 10, canvas.width);
     layer.height = bound(Math.round(layer.height), 10, canvas.height);
-    layer.x = bound(Math.round(layer.x), 0, canvas.width - layer.width);
-    layer.y = bound(Math.round(layer.y), 0, canvas.height - layer.height);
+    const box = layerBounds(layer);
+    for (const [axis, size] of [['x','width'], ['y','height']]) {
+        const inset = Math.ceil((box[size] - layer[size]) / 2);
+        const limit = canvas[size] - layer[size] - inset;
+        layer[axis] = limit < inset ? Math.round((canvas[size] - layer[size]) / 2)
+            : bound(Math.round(layer[axis]), inset, limit);
+    }
 }
 
 function resizePaper(project, width, height) {
@@ -162,9 +226,8 @@ function paperMillimeters(project) {
     return sizes[settings.size] && settings.layout.orientation === 'landscape' ? [mm[1], mm[0]] : mm;
 }
 
-function tableRows(text) {
+function tableRows(text, separator = ',') {
     const lines = text.replace(/\r\n?/g, '\n').trimEnd().split('\n');
-    const separator = text.includes('\t') ? '\t' : ',';
     return lines.map(line => line.split(separator));
 }
 
@@ -178,7 +241,7 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
     if (!/^#[\da-f]{6}$/i.test(background) && !/^rgb\(\s*\d+,\s*\d+,\s*\d+\s*\)$/.test(background)) fail();
     const color = document.createElement('canvas').getContext('2d');
     color.fillStyle = background;
-    const result = createPoster('blank');
+    const result = emptyPoster();
     result.canvas = { width, height, background: color.fillStyle };
     if (typeof data.metadata?.title === 'string') result.metadata.title = data.metadata.title.slice(0, 100);
     const { layout = {}, grid = {}, size, template } = data.settings || {};
@@ -186,7 +249,7 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
         papers[k][0] === Math.min(width, height) && papers[k][1] === Math.max(width, height));
     const integer = (val, min, max, fallback) => Number.isInteger(val) ? bound(val, min, max) : fallback;
     result.settings.size = size === 'custom' ? 'custom' : inferred || 'custom';
-    result.settings.template = (Object.hasOwn(templates, template) || Object.hasOwn(researchLayouts, template) || ['final2','final3'].includes(template)) ? template : 'blank';
+    result.settings.template = (Object.hasOwn(posterTemplates, template) || legacyTemplates.has(template)) ? template : 'blank';
     result.settings.layout = {
         orientation: width > height || (width === height && layout.orientation === 'landscape') ? 'landscape' : 'portrait',
         columns: integer(layout.columns, 1, 3, 1),
@@ -201,6 +264,7 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
         if (/^#[\da-f]{6}$/i.test(layout[key])) result.settings.layout[key] = layout[key];
     }
     const settings = result.settings.layout;
+    settings.design=Object.hasOwn(posterDesigns,layout.design) ? layout.design : 'classic';
     settings.rounded = layout.rounded !== false;
     settings.autoGap = layout.autoGap === true;
     if(Number.isInteger(layout.margin))settings.margin=integer(layout.margin,0,120,20);
@@ -215,14 +279,14 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
     for (const item of data.layers) {
         if (!item || !['text', 'title', 'affiliation', 'section', 'image', 'table', 'shape', 'chart'].includes(item.type)
             || ![item.x, item.y, item.width, item.height].every(Number.isFinite)
-            || item.width <= 0 || item.height <= 0 || !/^layer_\d+$/.test(item.id) || seen.has(item.id)) fail();
+            || item.width <= 0 || item.height <= 0 || typeof item.id!=='string' || !/^layer_\d+$/.test(item.id) || seen.has(item.id)) fail();
         seen.add(item.id);
         const layer = { type: item.type, x: item.x, y: item.y, width: item.width, height: item.height, visible: item.visible !== false };
         for (const key of ['name', 'text', 'heading', 'content', 'src', 'tableData', 'number', 'caption']) {
             if (item[key] !== undefined && typeof item[key] !== 'string') fail();
             if (item[key] !== undefined) layer[key] = item[key];
         }
-        for (const key of ['color', 'backgroundColor', 'headingColor', 'headingBackgroundColor', 'contentColor']) {
+        for (const key of ['color', 'backgroundColor', 'headingColor', 'headingBackgroundColor', 'contentColor', 'textColor']) {
             if (item[key] === undefined) continue;
             if (!/^#[\da-f]{6}$/i.test(item[key])) fail();
             layer[key] = item[key];
@@ -236,19 +300,37 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
         layer.fontFamily = [font, 'Inter', 'serif', 'monospace', 'BIZ UDPGothic'].includes(item.fontFamily) ? item.fontFamily : font;
         layer.textAlign = ['left', 'center', 'right'].includes(item.textAlign) ? item.textAlign : 'left';
         if (layer.type === 'image' && !(layer.badge && layer.src === '') && !/^data:image\/[a-z0-9.+-]+;base64,/i.test(layer.src)) fail();
-        if (layer.type === 'table' && typeof layer.tableData !== 'string') fail();
+        if (layer.type === 'table') {
+            if (typeof layer.tableData !== 'string') fail();
+            // Preserve column boundaries and rich-text offsets in old tab-delimited tables.
+            if (layer.tableData.includes('\t')) layer.tableData = layer.tableData.replaceAll(',', '，').replaceAll('\t', ',');
+        }
         if (layer.type === 'section' && (typeof layer.content !== 'string' || typeof layer.heading !== 'string')) fail();
         if (['title', 'affiliation', 'text'].includes(layer.type) && typeof layer.text !== 'string') fail();
         if (item.type === 'chart') {
-            if (typeof item.chartData !== 'string' || !['bar','line'].includes(item.chartType)) fail();
+            if (typeof item.chartData !== 'string' || !Object.hasOwn(chartNames,item.chartType)) fail();
             layer.chartType = item.chartType;
+            layer.boxMode = item.boxMode === 'summary' ? 'summary' : 'raw';
+            if (item.annotations !== undefined) {
+                if (!Array.isArray(item.annotations)) fail();
+                layer.annotations = item.annotations.map(note => {
+                    if (!note || ![note.from,note.to,note.text].every(s => typeof s === 'string')) fail();
+                    return {from:note.from, to:note.to, text:note.text};
+                });
+            }
             layer.chartData = item.chartData;
             layer.color = item.color || '#145a87';
             layer.chartTitle = typeof item.chartTitle === 'string' ? item.chartTitle : '';
+            for (const key of ['xAxisLabel','yAxisLabel']) {
+                if (typeof item[key] === 'string') layer[key] = item[key];
+            }
         }
         if (item.type === 'shape') {
             if (!['rect','ellipse','line','arrow','triangle'].includes(item.shape)) fail();
             layer.shape = item.shape;
+            layer.text = item.text || '';
+            layer.textColor = item.textColor || ink;
+            layer.rotation = Number.isFinite(item.rotation) ? item.rotation % 360 : 0;
             layer.strokeWidth = integer(item.strokeWidth,1,30,3);
             layer.noFill = item.noFill === true;
             layer.color = item.color || ink;
@@ -278,7 +360,11 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
             }
         }
         if (Object.hasOwn(posterFonts,item.fontFamily)) layer.fontFamily=item.fontFamily;
-        addLayer(result, layer);
+        const number=Number(item.id.slice(6));
+        if(!Number.isSafeInteger(number) || number>Number.MAX_SAFE_INTEGER-1000000)fail();
+        constrain(layer,result.canvas);
+        result.layers.push({...layer,id:item.id});
+        result.settings.layerCounter=Math.max(result.settings.layerCounter,number);
     }
     if (data.peer) {
         if (onePage || ![0,1].includes(data.pageIndex)) fail();
@@ -288,110 +374,6 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
         result.pageIndex=data.pageIndex;
     }
     return result;
-}
-
-// Preserve the proportions of the source table cells on an A2 sheet.
-// Each entry is [x, y, width, height, heading, heading height].
-const researchLayouts = {
-    z: [
-        [0, 80, 261, 106, 'Ⅰ．はじめに'],
-        [279, 80, 261, 106, 'Ⅱ．研究方法'],
-        [0, 196, 540, 392, 'Ⅲ．結果'],
-        [0, 598, 261, 98, 'Ⅳ．考察'],
-        [279, 598, 261, 98, 'Ⅴ．まとめと今後の課題'],
-        [0, 706, 540, 73, 'Ⅵ．引用・参考文献']
-    ],
-    n: [
-        [17, 95, 506, 92, '要約'],
-        [17, 196, 236, 185, 'Ⅰ．はじめに'],
-        [17, 391, 236, 185, 'Ⅱ．研究方法'],
-        [17, 586, 236, 184, 'Ⅲ．結果'],
-        [287, 196, 236, 185, 'Ⅳ．考察'],
-        [287, 391, 236, 185, 'Ⅴ．まとめと今後の課題'],
-        [287, 586, 236, 184, '引用・参考文献']
-    ],
-    n2: [
-        [17, 109, 236, 186, 'Ⅰ．背景'],
-        [17, 321, 236, 212, 'Ⅱ．RQと研究方法'],
-        [17, 560, 236, 212, 'Ⅲ．結果①'],
-        [287, 109, 236, 212, 'Ⅲ．結果②'],
-        [287, 348, 236, 159, 'Ⅳ．まとめと今後の課題'],
-        [287, 533, 236, 106, 'Ⅴ．謝辞'],
-        [287, 665, 236, 107, '引用・参考文献']
-    ],
-    n2summary: [
-        [17, 95, 506, 92, '要約'],
-        [17, 196, 236, 162, 'Ⅰ．はじめに'],
-        [17, 381, 236, 184, 'Ⅱ．研究方法'],
-        [17, 588, 236, 182, 'Ⅲ．結果①'],
-        [287, 196, 236, 185, 'Ⅲ．結果②'],
-        [287, 404, 236, 138, 'Ⅳ．考察'],
-        [287, 565, 236, 91, 'Ⅴ．まとめと今後の課題'],
-        [287, 679, 236, 91, '引用・参考文献']
-    ],
-    wide2: [
-        [15, 69, 750, 68, 'Ⅰ．はじめに'],
-        [15, 144, 363, 133, 'Ⅱ．研究方法①'],
-        [15, 284, 363, 134, 'Ⅲ．結果と考察①'],
-        [402, 144, 363, 133, 'Ⅳ．研究方法②'],
-        [402, 284, 363, 134, 'Ⅴ．結果と考察②'],
-        [15, 426, 750, 66, 'Ⅵ．まとめと今後の課題', 16],
-        [15, 499, 750, 34, 'Ⅶ．引用・参考文献', 17]
-    ],
-    wide3: [
-        [20, 68, 740, 66, 'Ⅰ．はじめに'],
-        [20, 141, 220, 131, 'Ⅱ．研究方法①'],
-        [20, 279, 220, 131, 'Ⅲ．結果・考察①'],
-        [280, 141, 220, 131, 'Ⅳ．研究方法②'],
-        [280, 279, 220, 131, 'Ⅴ．結果・考察②'],
-        [540, 141, 220, 131, 'Ⅵ．研究方法③'],
-        [540, 279, 220, 131, 'Ⅶ．結果・考察③'],
-        [20, 418, 740, 66, 'Ⅷ．まとめと結論', 16],
-        [20, 491, 740, 42, 'Ⅸ．引用・参考文献', 16]
-    ]
-};
-
-function researchPoster(key) {
-    const project = createPoster('blank');
-    const wide = key.startsWith('wide');
-    const z = key === 'z';
-    const color = navy;
-    project.canvas.background='#d9d9d9';
-    const layout = project.settings.layout;
-    project.settings.template = key;
-    layout.columns = key === 'wide3' ? 3 : 2;
-    layout.orientation = wide ? 'landscape' : 'portrait';
-    if (wide) Object.assign(project.canvas, { width: 1684, height: 1191 });
-    const xScale = project.canvas.width / (wide ? 780 : 540);
-    const yScale = project.canvas.height / (wide ? 540 : 780);
-    const place = (x, y, w, h) => ({
-        x: (z ? 14+x*512/540 : x) * xScale, y: y * yScale, width: (z ? w*512/540 : w) * xScale, height: h * yScale
-    });
-    const margin = researchLayouts[key][0][0];
-    const w = (wide ? 780 : 540) - margin * 2;
-    const top = wide ? 7 : 10;
-    const titleHeight = wide ? 31 : z ? 27 : key === 'n2' ? 49 : 42;
-    addLayer(project, {
-        type: 'title', name: '題名', text: '研究タイトル', color: '#ffffff', backgroundColor: color,
-        textAlign: 'center', fontWeight: 'bold', fontSize: z ? 32 : wide ? 34 : 40,
-        banner:true, ...place(margin, top, w, titleHeight+(wide?24:38))
-    });
-    addLayer(project, {
-        type: 'affiliation', name: '所属・発表者', text: '学校名　　発表者名',
-        fontSize: 20, color: '#ffffff', fontWeight: 'normal', textAlign: 'center',
-        ...place(margin, top + titleHeight, w, wide ? 24 : 38)
-    });
-    for (const [x, y, width, height, heading, bar] of researchLayouts[key]) {
-        addLayer(project, {
-            type: 'section', heading, name: heading, content: '', flat: false, centered: false,
-            ...place(x, y, width, height),
-            headingHeight: Math.round((bar || (wide ? 17 : key === 'n2' ? 27 : 24)) * yScale),
-            tabWidth: width * xScale, headingBackgroundColor: color,
-            headingColor: '#ffffff', headingSize: wide ? 21 : 26, contentColor: ink,
-            fontSize: height < 50 ? 16 : wide ? 19 : 21
-        });
-    }
-    return project;
 }
 
 // A full-width row may sit above, between or below independent columns.
@@ -475,24 +457,32 @@ function spaceSections(project, gaps) {
     applyBlockPlan(project, plan);
 }
 
+const isFigure = l => !l.badge && ['image','table','text','shape','chart'].includes(l.type);
+const contains = (b, l) => l.x >= b.x && l.y >= b.y &&
+    l.x + l.width <= b.x + b.width && l.y + l.height <= b.y + b.height;
+
+function sectionBody(section, box = section) {
+    const h = section.summary ? 0 : Math.ceil(section.headingHeight || 0);
+    return { x: box.x, y: box.y + h, width: box.width, height: box.height - h };
+}
+
+function blockFigures(project, section) {
+    const body = sectionBody(section);
+    return project.layers.filter(l => isFigure(l) && contains(body, layerBounds(l)));
+}
+
 function applyBlockPlan(project, plan) {
     const panels = Array.from(plan.keys());
-    const body = (p, b) => {
-        const h = p.summary ? 0 : Math.ceil(p.headingHeight || 0);
-        return { x: b.x, y: b.y + h, width: b.width, height: b.height - h };
-    };
-    const contains = (b, l) => l.x >= b.x && l.y >= b.y &&
-        l.x+l.width <= b.x+b.width && l.y+l.height <= b.y+b.height;
     for (const p of panels) {
         const next = plan.get(p);
-        const before = body(p,p), after = body(p,next);
-        const inside = project.layers.filter(l => !l.badge && ['image','table','text','shape','chart'].includes(l.type) && contains(before,l));
+        const before = sectionBody(p), after = sectionBody(p,next);
+        const inside = blockFigures(project,p);
         if (inside.length) {
-            const pack = blockBounds(inside);
+            const pack = blockBounds(inside.map(layerBounds));
             if (pack.width > after.width || pack.height > after.height)
                 throw Error('「' + p.heading + '」の図表が収まりません。間隔を小さくするか、図表を縮めてください。');
-            const dx = bound(pack.x-before.x,0,after.width-pack.width)+after.x-pack.x;
-            const dy = bound(pack.y-before.y,0,after.height-pack.height)+after.y-pack.y;
+            const dx = bound(after.x-before.x, Math.ceil(after.x-pack.x), Math.floor(after.x+after.width-pack.x-pack.width));
+            const dy = bound(after.y-before.y, Math.ceil(after.y-pack.y), Math.floor(after.y+after.height-pack.y-pack.height));
             for (const l of inside) {
                 if (l.locked && (dx || dy)) throw Error('図表の位置固定を解除してください。');
                 plan.set(l, { x: l.x+dx, y: l.y+dy });
@@ -539,41 +529,6 @@ const posterFonts = {
     'Yu Mincho':'游明朝', 'serif':'明朝', 'Arial':'Arial', 'Times New Roman':'Times New Roman',
     'monospace':'等幅'
 };
-function finalPoster(template) {
-    const columns=template==='final2'?2:3;
-    const titles=[
-        [['Ⅰ　背景','Ⅱ　予備調査','Ⅲ　研究方法','Ⅳ　分析方法'],
-         ['Ⅰ　背景','Ⅱ　先行研究','Ⅲ　予備調査','Ⅳ　仮説','Ⅴ　研究方法','Ⅵ　分析方法']],
-        [['Ⅴ　結果','Ⅵ　考察','Ⅶ　まとめと今後の課題','謝辞','引用参考文献'],
-         ['Ⅶ　結果①','Ⅷ　結果②','Ⅸ　考察','Ⅹ　まとめと今後の課題','謝辞','引用参考文献']]
-    ];
-    const pages=titles.map((group,page)=>{
-        const project=createPoster('main');
-        resizePaper(project,...papers.a0);
-        project.settings.size='a0';
-        project.settings.template=template;
-        Object.assign(project.settings.layout,{columns,columnGap:48,bodySize:42,tableSize:38,captionSize:34});
-        project.layers=project.layers.slice(0,3);
-        const headings=group[columns-2];
-        const width=Math.floor((project.canvas.width-120-48*(columns-1))/columns);
-        const heights=columns===2&&page ? [[1420,1420],[1420,625,747]]:[[1420,1420],[1420,1420],[1420,1420]];
-        for(let col=0,i=0;col<columns;col++){
-            let y=410;
-            for(const h of heights[col]){
-                const heading=headings[i++];
-                addLayer(project,{type:'section',x:60+col*(width+48),y,width,height:h,
-                    heading,content:'',name:heading,tabWidth:width,headingHeight:122,headingSize:columns===3?40:46,
-                    fontSize:42,headingColor:'#ffffff',headingBackgroundColor:navy,contentColor:ink});
-                y+=h+48;
-            }
-        }
-        return project;
-    });
-    return {...pages[0],peer:pages[1],pageIndex:0};
-}
-
-
-// New sheets share the same physical outer margin on all four edges.
 function insetPoster(page,mm) {
     const outer = page.layers.filter(l=>l.type==='title'||l.type==='section');
     if (!outer.length) return;
@@ -592,15 +547,4 @@ function insetPoster(page,mm) {
         constrain(l,page.canvas);
     }
     page.settings.layout.margin=mm;
-}
-function newPoster(key='main') {
-    const next=createPoster(key);
-    for(const page of next.peer?[next,next.peer]:[next]) {
-        if(page.settings.size!=='a0') resizePaper(page,...papers.a0);
-        page.settings.size='a0';
-        page.settings.layout.margin=20;
-        page.settings.layout.autoDistance=36;
-        insetPoster(page,20);
-    }
-    return next;
 }

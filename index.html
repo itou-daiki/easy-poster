@@ -4,15 +4,20 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>easyPoster | 研究ポスター作成</title>
+    <link rel="icon" href="dit-lab.png">
     <link rel="stylesheet" href="styles.css">
     <style id="printSize"></style>
     <script defer src="project.js"></script>
+    <script defer src="charts.js"></script>
     <script defer src="vectors.js"></script>
     <script defer src="blocks.js"></script>
     <script defer src="editing.js"></script>
+    <script defer src="review.js"></script>
+    <script defer src="presentation.js"></script>
     <script defer src="script.js"></script>
     <script defer src="vendor/html2canvas-1.4.1.min.js"></script>
     <script defer src="vendor/jspdf-2.5.1.umd.min.js"></script>
+    <script defer src="vendor/pptxgen-4.0.1.bundle.js"></script>
 </head>
 <body>
     <div class="app-container">
@@ -91,17 +96,17 @@
                 </nav>
                 <div id="paperPanel">
                     <h2>レイアウト</h2>
+                    <button type="button" id="jumpBulk">デザイン・書体・間隔を一括設定</button>
+                    <button type="button" id="preflightBtn" aria-haspopup="dialog">発表前チェック</button>
+                    <button type="button" id="studioGuideBtn" aria-haspopup="dialog" aria-controls="studioGuide">Inquiry Studioで共同編集</button>
                     <p class="howto" id="startHint" hidden></p>
-                    <button id="finalTemplates" aria-haspopup="dialog" aria-controls="newDialog">課題研究・最終発表（A0縦2枚）</button>
-                    <div id="templateChoices" class="choices">
-                        <button data-template="main">ひた学Ⅰ・最終発表</button>
-                        <button data-template="pre">プレ探究</button>
-                        <button data-template="plan">構想発表</button>
-                        <button data-template="academic">一般の研究発表</button>
-                        <button data-template="blank">白紙</button>
+                    <div class="template-slot">
+                        <p>ひな形　<strong id="templateName"></strong></p>
+                        <div class="pair">
+                            <button id="browseTemplates" aria-controls="newDialog" aria-haspopup="dialog">ひな形を選ぶ</button>
+                            <button id="newBlank">白紙から作成</button>
+                        </div>
                     </div>
-                    <button id="browseTemplates">ひな形をすべて見る（11種類）</button>
-                    <button type="button" id="jumpBulk">配色・書体・間隔を一括設定</button>
                     <h2>用紙設定</h2>
                     <label for="posterSize">サイズ</label>
                     <select id="posterSize">
@@ -153,6 +158,9 @@
                     </details>
                 </div>
                 <div id="bulkPanel" hidden>
+                    <h2>ポスターのデザイン</h2>
+                    <div id="designChoices" role="group" aria-label="ポスターのデザイン"></div>
+                    <p class="howto">内容と配置を保ち、用紙・見出し・本文の色と見出しの形を変更します。</p>
                     <h2>書式セット</h2>
                     <label for="stylePreset">本文・図表の書式</label>
                     <select id="stylePreset">
@@ -214,29 +222,26 @@
             </aside>
         </main>
     </div>
-    <dialog id="newDialog" aria-labelledby="templateHeading">
-        <h2 id="templateHeading">新しいポスターのひな形（11種類）</h2>
-        <p>発表の種類と、結果を載せる欄の数で選びます。今の作品に戻るときは「戻す」を押します。</p>
-        <div id="newChoices">
-            <h3>探究活動</h3>
-            <div class="choices" id="studyChoices"></div>
-            <h3>課題研究の中間発表</h3>
-            <div class="choices">
-                <button data-template="z">Z型・結果1つ</button>
-                <button data-template="n">N型・結果1つ</button>
-                <button data-template="n2">N型・結果2つ</button>
-                <button data-template="n2summary">N型・結果2つと要約</button>
-            </div>
-            <section id="finalChoices">
-                <h3 id="finalHeading">課題研究の最終発表　A0縦2枚</h3>
-                <p>1枚目は背景と方法、2枚目は結果とまとめ。用紙を切り替えて編集します。</p>
-                <div class="choices">
-                    <button data-template="final2">A0 2枚・2段</button>
-                    <button data-template="final3">A0 2枚・3段</button>
-                </div>
-            </section>
-        </div>
-        <form method="dialog"><button>キャンセル</button></form>
+    <dialog id="studioGuide" aria-labelledby="studioGuideTitle">
+        <h2 id="studioGuideTitle">Inquiry Studioで共同編集</h2>
+        <p>この画面の作品は自動で送信されません。共同編集する作品だけを移せます。</p>
+        <ol>
+            <li>作品を .eposter 形式で保存します。</li>
+            <li>Inquiry Studioの探究ノートで「ポスター・論文」を開き、easyPosterを新規作成します。</li>
+            <li>「開く」から作品を読み込み、「共有」で閲覧用または編集用のリンクを発行します。</li>
+        </ol>
+        <button id="downloadForStudio" class="btn-primary">作品を保存（.eposter）</button>
+        <a href="https://inquiry-studio.dit-lab.jp/" target="_blank" rel="noopener noreferrer">Inquiry Studioを開く ↗</a>
+        <form method="dialog" class="modal-actions"><button>閉じる</button></form>
+    </dialog>
+    <dialog id="newDialog" aria-labelledby="templateHeading" aria-describedby="templateHelp">
+        <h2 id="templateHeading">新しいポスターのひな形</h2>
+        <p id="templateHelp">見出しや配色は後から変更できます。</p>
+        <div id="newChoices"></div>
+        <form method="dialog" class="modal-actions">
+            <button type="button" id="startBlank">白紙から作成</button>
+            <button>キャンセル</button>
+        </form>
     </dialog>
     <dialog id="consultDialog" aria-labelledby="consultTitle">
         <h2 id="consultTitle">ChatGPTに相談</h2>
@@ -263,10 +268,10 @@
         </div>
         <div class="choices">
             <button data-element="title">題名</button>
-            <button data-element="affiliation">著者・所属</button>
+            <button data-element="affiliation">発表者・所属</button>
             <button data-element="abstract">概要</button>
             <button data-element="background">背景</button>
-            <button data-element="question">問題提起</button>
+            <button data-element="question">研究の問い</button>
             <button data-element="preliminary">予備調査</button>
             <button data-element="purpose">目的</button>
             <button data-element="hypothesis">仮説</button>
@@ -281,19 +286,32 @@
         </div>
         <form method="dialog"><button>キャンセル</button></form>
     </dialog>
+    <dialog id="preflightDialog" aria-labelledby="preflightTitle">
+        <h2 id="preflightTitle">発表前チェック</h2>
+        <p id="reviewSummary"></p>
+        <div id="reviewIssues"></div>
+        <h3>自分で読み返すポイント</h3>
+        <ul id="reviewQuestions"></ul>
+        <form method="dialog"><button>閉じる</button></form>
+    </dialog>
     <dialog id="exportModal" aria-labelledby="exportTitle">
         <h2 id="exportTitle">出力・印刷 <span id="exportPaper"></span></h2>
+        <button id="reviewExport">発表前チェック</button>
         <p id="exportWarning" role="status"></p>
         <div id="exportIssues"></div>
-        <p>線と文字をくっきり残すには「印刷・PDF保存」か「SVG」を選びます。</p>
-        <div class="pair">
-            <label>ダウンロード形式
-                <select id="exportFormat"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="pdf">PDF（画像）</option><option value="svg">SVG（ベクター）</option></select>
-            </label>
-            <label>解像度
-                <select id="exportQuality"><option value="low">標準</option><option value="medium" selected>高精細</option><option value="high">印刷用</option></select>
-            </label>
-        </div>
+        <p>easyPosterで再編集するには「作品を保存」で .eposter ファイルを残してください。</p>
+        <p>ほかのアプリで編集する場合は、形式からPowerPointまたはCanvaを選びます。</p>
+        <label for="exportFormat">形式</label>
+        <select id="exportFormat">
+            <option value="png">PNG</option>
+            <option value="jpg">JPEG</option>
+            <option value="pdf">PDF（画像）</option>
+            <option value="svg">SVG（ベクター）</option>
+            <option value="pptx">PowerPoint（編集用 .pptx）</option>
+            <option value="canva">Canva（取り込み用 .pptx）</option>
+        </select>
+        <label for="exportQuality">解像度</label>
+        <select id="exportQuality"><option value="low">標準</option><option value="medium" selected>高精細</option><option value="high">印刷用</option></select>
         <p id="exportSize"></p>
         <p>後から直すには「作品を保存」で .eposter ファイルを残してください。</p>
         <div class="modal-actions">
