@@ -138,7 +138,10 @@ function exportSVG(root, w, h, background) {
             for(let i=0;i<child.length;){
                 const ch=String.fromCodePoint(child.data.codePointAt(i));
                 r.setStart(child,i);i+=ch.length;r.setEnd(child,i);
-                const b=pos(r.getBoundingClientRect());
+                // WebKit includes the preceding line's empty caret rectangle
+                // after a newline. Its union with the glyph shifts the baseline.
+                const rects = r.getClientRects();
+                const b = pos(rects.length ? rects[rects.length - 1] : r.getBoundingClientRect());
                 if(!b.height||ch==='\n'){flush();line=null;value='';continue;}
                 if(!line || Math.abs(line.y-b.y)>1){flush();line=b;value='';}
                 value+=ch;

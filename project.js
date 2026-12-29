@@ -170,7 +170,7 @@ function tableRows(text) {
 
 // Check the whole file before changing the open work. Version 1 stored dimensions
 // and a CSS background, but did not store the selected paper or grid settings.
-function parsePoster(data, onePage = false) {
+function parsePoster(data, onePage = false, repairs = {overlap:false}) {
     const fail = () => { throw Error('作品ファイルの形式を確認してください。'); };
     if (!/^([12])\./.test(data?.version) || !Array.isArray(data.layers) || !data.canvas) fail();
     const { width, height, background = '#ffffff' } = data.canvas;
@@ -231,7 +231,7 @@ function parsePoster(data, onePage = false) {
         layer.fontSize = integer(item.fontSize, 6, 300, 18);
         layer.headingSize = integer(item.headingSize, 6, 300, 18);
         layer.headingHeight = bound(Number(item.headingHeight) || 46, 10, 2000);
-        layer.tabWidth = bound(Number(item.tabWidth) || layer.width, 10, 2000);
+        layer.tabWidth = bound(Number(item.tabWidth) || layer.width, 10, width);
         layer.fontWeight = item.fontWeight === 'bold' ? 'bold' : 'normal';
         layer.fontFamily = [font, 'Inter', 'serif', 'monospace', 'BIZ UDPGothic'].includes(item.fontFamily) ? item.fontFamily : font;
         layer.textAlign = ['left', 'center', 'right'].includes(item.textAlign) ? item.textAlign : 'left';
@@ -261,15 +261,20 @@ function parsePoster(data, onePage = false) {
             layer.rich={};
             for (const key of ['text','heading','content','tableData','number','caption']) {
                 if(!Array.isArray(item.rich[key])||typeof layer[key]!=='string')continue;
-                let end=0;
-                layer.rich[key]=item.rich[key].map(r=>{
-                    if(!Number.isInteger(r.from)||!Number.isInteger(r.to)||r.from<end||r.to<=r.from||r.to>layer[key].length)fail();
-                    end=r.to;
-                    const run={from:r.from,to:r.to,bold:r.bold===true,underline:r.underline===true};
+                layer.rich[key]=item.rich[key].map((r,i,runs)=>{
+                    const previous = runs[i-1], next = runs[i+1];
+                    if(!Number.isInteger(r.from)||!Number.isInteger(r.to)||r.from<0||r.to<=r.from||r.to>layer[key].length)fail();
+                    if(previous && (r.from < previous.from || r.to < previous.to)) fail();
+                    // Older edits could assign the same replacement text to several
+                    // consecutive styles. Keep the text and only unambiguous styles.
+                    const from = Math.max(r.from, previous?.to ?? 0);
+                    const to = Math.min(r.to, next?.from ?? r.to);
+                    if (from !== r.from || to !== r.to) repairs.overlap = true;
+                    const run={from,to,bold:r.bold===true,underline:r.underline===true};
                     if(/^#[a-f0-9]{6}$/i.test(r.color))run.color=r.color;
                     if(r.size)run.size=integer(r.size,6,300,18);
                     return run;
-                });
+                }).filter(r => r.from < r.to);
             }
         }
         if (Object.hasOwn(posterFonts,item.fontFamily)) layer.fontFamily=item.fontFamily;
@@ -277,7 +282,7 @@ function parsePoster(data, onePage = false) {
     }
     if (data.peer) {
         if (onePage || ![0,1].includes(data.pageIndex)) fail();
-        const peer=parsePoster(data.peer,true);
+        const peer=parsePoster(data.peer,true,repairs);
         if (peer.settings.size!=='a0'||result.settings.size!=='a0'||width!==peer.canvas.width||height!==peer.canvas.height) fail();
         result.peer=peer;
         result.pageIndex=data.pageIndex;

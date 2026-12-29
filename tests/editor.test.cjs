@@ -1,6 +1,7 @@
 const { before, after, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const timeoutMs = Number(process.env.TEST_TIMEOUT_MS) || 4000;
 
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -14,7 +15,7 @@ async function open(t, width = 1280, options = {}) {
         await page.close();
         assert.deepEqual(errors, []);
     });
-    page.setDefaultTimeout(4000);
+    page.setDefaultTimeout(timeoutMs);
     await page.goto(process.env.TEST_URL || 'http://127.0.0.1:19032/');
     return page;
 }
@@ -22,7 +23,7 @@ async function open(t, width = 1280, options = {}) {
 const fs = require('node:fs/promises');
 const size = p => p.locator('#posterCanvas').evaluate(el => [el.offsetWidth, el.offsetHeight]);
 async function download(p, selector, timeout = 4000) {
-    const [file] = await Promise.all([p.waitForEvent('download', { timeout }), p.click(selector)]);
+    const [file] = await Promise.all([p.waitForEvent('download', { timeout: Math.max(timeout, timeoutMs) }), p.click(selector)]);
     return fs.readFile(await file.path());
 }
 
@@ -350,7 +351,7 @@ test('ひた学Ⅰ最終発表の紙面を完成し、端の欠け・グリッ�
     await q.click('#previewBtn');
     await q.click('#exportBtn');
     await q.selectOption('#exportQuality', 'high');
-    q.setDefaultTimeout(20000);
+    q.setDefaultTimeout(Math.max(20000, timeoutMs));
     const png = await download(q, '#confirmExport');
     assert.equal(png.readUInt32BE(16), 4764);
     assert.equal(png.readUInt32BE(20), 6736);

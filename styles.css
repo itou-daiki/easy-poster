@@ -167,7 +167,7 @@ details p { font-size: 13px; }
 #zoomValue { min-width: 3.6em; text-align: center; font-variant-numeric: tabular-nums; }
 .status-row { color: var(--muted); font-size: 12px; justify-content: space-between; min-height: 24px; }
 #overflowWarning { color: var(--error); min-height: 24px; padding: 0 5px; }
-#overflowWarning:not([hidden]) + #actionHint { display: none; }
+#overflowWarning:not([hidden]) ~ #actionHint { display: none; }
 .canvas-wrapper { display: flex; min-height: 0; overflow: auto; padding: 12px; background: var(--tint); border: 1px solid var(--line); overscroll-behavior: contain; }
 .canvas-scale { margin: auto; flex: none; position: relative; overflow: clip; outline: 1px solid var(--border); }
 .canvas { position: relative; overflow: hidden; color: #17202c; color-scheme: light; transform-origin: top left; line-height: 1.4; }
@@ -220,7 +220,31 @@ dialog { background: var(--paper); color: var(--ink); width: min(450px,94%); bor
 dialog::backdrop { background: #0a192d88; }
 dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .modal-actions { justify-content: end; margin-top: 14px; }
-#exportSize { margin-top: 10px; }
+#exportModal { width: min(540px, 94%); max-height: 92dvh; overflow: auto; }
+#exportModal p { font-size: 14px; }
+#exportTitle { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
+#exportPaper { font-size: 14px; font-weight: 500; color: var(--muted); }
+#exportWarning:empty { display: none; }
+#exportIssues:not(:empty) { max-height: 26dvh; overflow: auto; margin-bottom: 14px; border-block: 1px solid var(--line); }
+#exportIssues button {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    width: 100%; min-height: 44px; font-size: 14px; text-align: left; overflow-wrap: anywhere;
+    background: var(--tint); border: 0; border-radius: 0;
+}
+#exportIssues button + button { border-top: 1px solid var(--line); }
+#exportIssues button::after { content: '›'; font-size: 20px; line-height: 1; }
+#exportIssues button:focus-visible { outline-offset: -3px; }
+#exportSize { margin: 4px 0 14px; font-variant-numeric: tabular-nums; }
+#exportModal .modal-actions button { font-size: 14px; min-height: 42px; padding-inline: 10px; }
+@media (max-width: 540px) {
+    #exportModal { padding: 16px; }
+    #exportModal select { font-size: 16px; }
+    #exportModal .pair { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); }
+    #exportModal .modal-actions { display: grid; grid-template-columns: 1fr; gap: 7px; }
+}
+@media (max-width: 359px) {
+    #exportModal .pair { grid-template-columns: minmax(0,1fr); }
+}
 #saveStatus.error, #sizeError, #exportWarning { color: var(--error); }
 #notification { position: fixed; z-index: 10; bottom: 15px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; padding: 10px 16px; background: var(--ink); color: var(--paper); font-size: 14px; border-radius: 4px; pointer-events: none; }
 
@@ -280,9 +304,15 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
     .poster-element.selected, .poster-element [data-field] { outline: none; }
 }
 
-#browseTemplates { width: 100%; padding-inline: 2px; margin-bottom: 18px; font-size: 13px; }
+#finalTemplates, #browseTemplates { width: 100%; padding-inline: 2px; font-size: 13px; }
+#finalTemplates { margin-bottom: 6px; }
+#fitContent { width: 100%; border-color: var(--blue); background: var(--active); font-size: 14px; }
+.template-sheets { display: flex; justify-content: center; gap: 6px; }
 #newDialog { width: min(830px, 96%); max-height: 96dvh; }
 #newDialog h3 { font-size: 15px; margin: 12px 0 5px; }
+#newDialog.final-only { width: min(500px,96%); }
+#newDialog.final-only > :is(h2,p), #newDialog.final-only #newChoices > :not(#finalChoices) { display: none; }
+#newDialog.final-only #finalHeading { margin-top: 0; font-size: 17px; }
 #newDialog .choices { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 #newDialog .choices button { display: grid; justify-items: center; align-content: center; gap: 5px; font-size: 13px; grid-column: auto; }
 .miniature { position: relative; height: 78px; border: 1px solid var(--border); }
@@ -315,6 +345,7 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 #palettes{display:flex;gap:3px}
 #palettes button{font-size:12px;padding:0 5px;border:0;color:white;flex:auto}
 #spacingForm button,#jumpBulk{width:100%;margin:4px 0;font-size:13px}
+#jumpBulk { margin-bottom: 16px; }
 #templateChoices [data-template=main]{grid-column:1/-1}
 .font-pair{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:6px}
 .font-pair label{min-width:0}

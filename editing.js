@@ -92,9 +92,21 @@ function editText(layer,key,value){
     let i=0, j=0;
     while(i<old.length && old[i]===value[i])i++;
     while(j<old.length-i && j<value.length-i && old[old.length-1-j]===value[value.length-1-j])j++;
-    const offset=value.length-old.length;
-    const map=(n,isEnd)=>n<=i?n:n>=old.length-j?n+offset:(isEnd?value.length-j:i);
-    if(layer.rich?.[key])layer.rich={...layer.rich,[key]:layer.rich[key].map(r=>({...r,from:map(r.from,false),to:map(r.to,true)})).filter(r=>r.to>r.from)};
+    if (layer.rich?.[key]) {
+        const end = old.length - j, offset = value.length - old.length;
+        /** @type {Array<{from:number, to:number}>} */
+        const runs = [];
+        for (const run of layer.rich[key]) {
+            // Only a single style covering the entire replacement can carry over.
+            if (run.to <= i) runs.push(run);
+            else if (run.from >= end) runs.push({...run, from:run.from + offset, to:run.to + offset});
+            else if (run.from <= i && run.to >= end) {
+                if (run.to + offset > run.from) runs.push({...run, to:run.to + offset});
+            } else if (run.from < i) runs.push({...run, to:i});
+            else if (run.to > end) runs.push({...run, from:end + offset, to:run.to + offset});
+        }
+        layer.rich = {...layer.rich, [key]:runs};
+    }
     layer[key]=value;
     clearRange();
 }
@@ -214,7 +226,7 @@ function bindEditor(){
         const edge=tableEdge(event,l);
         if(edge){event.preventDefault();select(l);fitTable(l,...edge);}
     });
-    window.addEventListener('beforeprint',buildPrintedPages);
+    window.addEventListener('beforeprint', () => buildPrintedPages());
     window.addEventListener('afterprint',()=>$('printSheets').replaceChildren());
 }
 async function saveTwoPagePDF(factor){

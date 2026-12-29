@@ -3,6 +3,8 @@
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const paper = $('posterCanvas');
+const exportDialog = /** @type {HTMLDialogElement} */ ($('exportModal'));
+const exportButton = /** @type {HTMLButtonElement} */ ($('confirmExport'));
 const viewport = document.querySelector('.canvas-wrapper');
 const mobile = matchMedia('(max-width: 820px)');
 const draftKey = 'easyPoster.work.v2';
@@ -68,13 +70,13 @@ function snapshot(value) {
     };
 }
 
-function commit(key) {
+function commit(key, undoSheet = model.pageIndex) {
     const now = Date.now();
     const combine = key && key === lastEdit?.key && now - lastEdit.time < 900
         && historyIndex === projectHistory.length - 1 && projectHistory[historyIndex] !== savedState;
     lastEdit = { key, time: now };
     projectHistory.splice(historyIndex + (combine ? 0 : 1));
-    projectHistory.push(snapshot(model));
+    projectHistory.push({ state: snapshot(model), undoSheet });
     if (projectHistory.length > 60) projectHistory.shift();
     historyIndex = projectHistory.length - 1;
     updateHistory();
@@ -89,6 +91,7 @@ function updateHistory() {
 
 function replaceProject(next, addHistory = true) {
     openGeneration++;
+    const previousSheet = model.pageIndex;
     model = next;
     selected = null;
     pointer = null;
@@ -97,18 +100,20 @@ function replaceProject(next, addHistory = true) {
     draw();
     showPanel('paper');
     fitPaper();
-    if (addHistory) commit();
+    if (addHistory) commit(null, previousSheet);
 }
 
 function moveHistory(direction) {
     const index = historyIndex + direction;
     if (!projectHistory[index]) return;
-    const id = selected?.id;
+    const next = snapshot(projectHistory[index].state);
+    const sheet = direction < 0 ? projectHistory[historyIndex].undoSheet : next.pageIndex;
+    const id = sheet === model.pageIndex ? selected?.id : null;
     const view = currentView;
-    const previousZoom = !fit && projectHistory[index].canvas.width === model.canvas.width &&
-        projectHistory[index].canvas.height === model.canvas.height ? zoom : null;
+    const previousZoom = !fit && next.canvas.width === model.canvas.width &&
+        next.canvas.height === model.canvas.height ? zoom : null;
     historyIndex = index;
-    replaceProject(snapshot(projectHistory[index]), false);
+    replaceProject(onSheet(next, sheet), false);
     if (previousZoom) {
         fit = false;
         setZoom(previousZoom);
@@ -133,7 +138,8 @@ async function openProject(data, recovery = false) {
     const generation = openGeneration;
     const before = projectHistory[historyIndex];
     try {
-        const next = parsePoster(data);
+        const repairs = {overlap:false};
+        const next = parsePoster(data, false, repairs);
         for (const layer of [...next.layers,...(next.peer?.layers||[])]) {
             if (layer.type === 'image' && layer.src) {
                 const img = new Image();
@@ -148,8 +154,8 @@ async function openProject(data, recovery = false) {
         if (!recovery && before !== savedState && !confirm('編集内容を置き換えますか？「戻す」で復元できます。')) return;
         $('draft').hidden = true;
         replaceProject(next);
-        if (!recovery) savedState = projectHistory[historyIndex];
-        notify('作品を開きました');
+        if (!recovery && !repairs.overlap) savedState = projectHistory[historyIndex];
+        notify(repairs.overlap ? '重なった部分の書式を外して開きました。確認して作品を保存してください。' : '作品を開きました');
     } catch {
         notify('作品の読み込みに失敗しました。ファイルや画像を確認してください。');
     }
@@ -259,13 +265,13 @@ function showPanel(view) {
     if(view==='bulk'){syncBulk();syncType();}
     $('paperPanel').hidden = view !== 'paper';
     if (view === 'paper') {
-        const hint = document.querySelector('.howto');
+        const hint = $('startHint');
         const hasDefaultTitle = model.layers.some(layer =>
             layer.type === 'title' && layer.visible && layer.text === '研究タイトル');
         hint.hidden = model.layers.length > 0 && !hasDefaultTitle;
         hint.textContent = model.layers.length === 0
             ? '「＋ 項目」から「題名」を選び、研究のタイトルを入力します。'
-            : '紙面の「研究タイトル」を選ぶと、題名を入力できます。続いて各欄を選び、本文を入力します。';
+            : '「研究タイトル」を選んで題名を入力し、各欄に本文を入れます。';
     }
     $('propertiesPanel').hidden = view !== 'edit';
     $('mobileLayers').hidden = view !== 'layers';
@@ -412,15 +418,94 @@ function draw() {
     checkOverflow();
 }
 
-function checkOverflow() {
-    const clipped = all('#posterCanvas [data-field], #posterCanvas table, #posterCanvas .graphic-caption, #posterCanvas .chart-error').map(el => el.tagName === 'TABLE' ? el.parentElement : el).filter(el =>
-        el.clientWidth && (el.classList.contains('chart-error') || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
-    const warning = $('overflowWarning');
-    warning.hidden = !clipped.length;
-    if (clipped.length) {
-        warning.textContent = clipped.length + 'か所で文字が枠外です';
-        warning.onclick = () => select(model.layers.find(l => l.id === clipped[0].closest('.poster-element').dataset.layerId));
+function printIssues(canvas, page, sheet) {
+    const issues = [];
+    const fields = { heading:'見出し', content:'本文', text:'文字', tableData:'表', caption:'キャプション' };
+    const layers = new Map(page.layers.map(l => [l.id, l]));
+    for (const el of canvas.querySelectorAll('[data-field], .graphic-caption, .table .graphic-body, .chart .graphic-body')) {
+        if (!el.clientWidth) continue;
+        const id = el.closest('.poster-element').dataset.layerId;
+        const layer = layers.get(id);
+        let field, problem;
+        if (el.classList.contains('chart-error')) {
+            field = 'chartData';
+            problem = el.textContent;
+        } else if (el.matches('.chart .graphic-body')) {
+            // SVG clips long labels internally without changing the HTML scroll width.
+            const svg = el.querySelector('svg');
+            const outside = [...svg.querySelectorAll('text')].find(text => {
+                const box = text.getBBox();
+                return box.x < -1 || box.x + box.width > svg.viewBox.baseVal.width + 1;
+            });
+            if (!outside) continue;
+            const title = outside === svg.querySelector('text') && layer.chartTitle;
+            field = title ? 'chartTitle' : 'chartData';
+            problem = (title ? '見出し' : 'グラフの文字') + 'が枠外です';
+        } else {
+            if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) continue;
+            field = el.dataset.field || (el.matches('.graphic-caption') ? 'caption' : 'tableData');
+            problem = fields[field] + 'が枠外です';
+        }
+        const label = (layer.number || nameOf(layer)).trim().slice(0, 24);
+        issues.push({sheet, id, field, label, problem});
     }
+    return issues;
+}
+
+function editIssue(issue) {
+    exportDialog.close();
+    if (preview) togglePreview();
+    if (document.body.classList.contains('focus')) toggleFocus();
+    panMode(false);
+    changeSheet(issue.sheet);
+    const layer = model.layers.find(l => l.id === issue.id);
+    select(layer);
+    layerElement(layer).scrollIntoView({block:'nearest', inline:'nearest'});
+    const input = $('propertiesContent').querySelector('[data-key="' + issue.field + '"]');
+    if (!(input instanceof HTMLElement)) return;
+    input.focus({preventScroll:true});
+    input.scrollIntoView({block:'center'});
+}
+
+function checkOverflow() {
+    const issues = printIssues(paper, model, model.pageIndex || 0);
+    const warning = $('overflowWarning');
+    warning.hidden = !issues.length;
+    warning.textContent = issues.length === 1 ? issues[0].problem : issues.length + 'か所を確認';
+    warning.onclick = issues.length ? () => editIssue(issues[0]) : null;
+    updateFitButton();
+}
+
+function updateFitButton() {
+    const button = $('fitContent');
+    if (!button) return;
+    const body = layerElement(selected).querySelector('.section-content');
+    button.hidden = !body.clientHeight || body.scrollHeight <= body.clientHeight + 1;
+}
+
+function fitSectionContent(layer) {
+    const body = layerElement(layer).querySelector('.section-content');
+    const extra = body.scrollHeight - body.clientHeight;
+    if (extra <= 1) return;
+    const margin = Math.round((model.settings.layout.margin || 0) * 72 / 25.4);
+    if (layer.y + layer.height + extra > model.canvas.height - margin) {
+        notify('用紙の下端に収まりません。本文を短くするか、本文サイズを下げてください。');
+        return;
+    }
+    const previous = printIssues(paper, model, 0);
+    const changed = editBlock(next => {
+        const anchor = next.layers.find(l => l.id === layer.id);
+        changeHeight(next, anchor, anchor.height + extra);
+        // Growing one panel can shorten the last one. Check the resulting text
+        // before committing so the shortcut cannot transfer clipping elsewhere.
+        for (const issue of measurePrintIssues([next])) {
+            if (issue.field !== 'content') continue;
+            if (issue.id === layer.id || !previous.some(p => p.id === issue.id && p.field === issue.field)) {
+                throw Error('「' + issue.label + '」の本文が収まりません。文章か文字サイズを調整してください。');
+            }
+        }
+    }, layer.id);
+    if (changed) notify('本文に合わせて高さを広げました。「戻す」で元の配置に戻せます。');
 }
 
 function markSelected(element, layer) {
@@ -521,6 +606,7 @@ function renderProperties() {
         btn.textContent = caption;
         btn.onclick = handler;
         parent.append(btn);
+        return btn;
     };
     function field(key, name, kind, id = key, parent = host, options = {}) {
         const label = document.createElement('label');
@@ -581,6 +667,11 @@ function renderProperties() {
         action('一括設定',()=>showPanel('bulk'));
         field('heading', '見出し', 'text', 'sectionHeading');
         field('content', '本文', 'textarea', 'sectionContent');
+        if (!layer.locked) {
+            const fitButton = action('本文に合わせて高さを広げる', () => fitSectionContent(layer));
+            fitButton.id = 'fitContent';
+            updateFitButton();
+        }
         const fonts = group();
         field('headingSize', '見出しサイズ', 'number', 'headingSize', fonts);
         field('fontSize', '本文サイズ', 'number', 'fontSize', fonts);
@@ -924,7 +1015,12 @@ function togglePreview() {
 }
 
 function exportSettings() {
-    const svg=$('exportFormat').value==='svg';
+    const format = $('exportFormat').value;
+    const svg = format === 'svg';
+    if (!exportButton.disabled) {
+        const target = !model.peer ? '' : format === 'pdf' ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
+        exportButton.textContent = target + 'ダウンロード';
+    }
     $('exportQuality').disabled=svg;
     if(svg){$('exportSize').textContent='図形・グラフ・文字を拡大できます。';return 1;}
     const { width, height } = model.canvas;
@@ -937,19 +1033,48 @@ function exportSettings() {
     return factor;
 }
 
+function measurePrintIssues(pages) {
+    const host = $('printSheets');
+    // Measure the same unscaled, visible layers used for printing, including the other sheet.
+    try {
+        buildPrintedPages(pages);
+        host.classList.add('render-export');
+        return [...host.querySelectorAll('.canvas')].flatMap((canvas, index) =>
+            printIssues(canvas, pages[index], index));
+    } finally {
+        host.classList.remove('render-export');
+        host.replaceChildren();
+    }
+}
+
 function showExport() {
-    checkOverflow();
+    $('notification').hidden = true;
     const warnings = [];
-    if (!model.layers.some(l => l.visible && !(l.badge && !l.src))) warnings.push('空白の用紙を出力します。');
-    if (!$('overflowWarning').hidden) warnings.push('枠外の文字は出力されません。文字サイズや枠の高さを確認してください。');
+    const list = $('exportIssues');
+    const pages = sheets();
+    const prefix = i => model.peer ? (i + 1) + '枚目　' : '';
+    list.replaceChildren();
+    pages.forEach((page, i) => {
+        if (!page.layers.some(l => l.visible && !(l.badge && !l.src))) warnings.push(prefix(i) + '空白の用紙です。');
+    });
+    for (const issue of measurePrintIssues(pages)) {
+        const button = document.createElement('button');
+        button.textContent = prefix(issue.sheet) + issue.label + '　' + issue.problem;
+        button.onclick = () => editIssue(issue);
+        list.append(button);
+    }
+    if (list.childElementCount) warnings.push('印刷前に確認してください。項目を選ぶと編集に戻れます。');
     if (!$('sizeError').hidden) warnings.push('用紙サイズは変更前の寸法です。');
     $('exportWarning').textContent = warnings.join(' ');
+    $('printBtn').textContent = model.peer ? '2枚とも印刷・PDF保存' : '印刷・PDF保存';
+    $('exportPaper').textContent = $('paperInfo').textContent + (model.peer ? '　全2枚' : '');
     exportSettings();
-    $('exportModal').showModal();
+    exportDialog.showModal();
+    exportDialog.scrollTop = 0;
 }
 
 async function exportPoster() {
-    const button = $('confirmExport');
+    const button = exportButton;
     const format = $('exportFormat').value;
     button.disabled = true;
     button.textContent = '出力中…';
@@ -957,7 +1082,7 @@ async function exportPoster() {
         if (format==='svg'){
             await document.fonts.ready;
             download(exportSVG(paper,model.canvas.width,model.canvas.height,model.canvas.background),'svg');
-            $('exportModal').close();
+            exportDialog.close();
             return;
         }
         if (!window.html2canvas || (format === 'pdf' && !window.jspdf)) {
@@ -968,7 +1093,7 @@ async function exportPoster() {
         const { width, height } = model.canvas;
         if(format==='pdf' && model.peer) {
             await saveTwoPagePDF(exportSettings());
-            $('exportModal').close();
+            exportDialog.close();
             return;
         }
         const canvas = await html2canvas(paper, {
@@ -994,12 +1119,12 @@ async function exportPoster() {
             if (!blob) throw Error('画像を保存できません。解像度を下げてください。');
             download(blob, format);
         }
-        $('exportModal').close();
+        exportDialog.close();
     } catch (error) {
         $('exportWarning').textContent = '出力できませんでした。' + error.message;
     } finally {
         button.disabled = false;
-        button.textContent = 'ダウンロード';
+        exportSettings();
     }
 }
 
@@ -1016,8 +1141,7 @@ function bindControls() {
         chartData:'場所,地表面温度（℃）\n日なた,39\n木陰,31',color:'#145a87',fontSize:Math.round(19*sizedRatio(model)),...insertionBox('chart')});
     $('addShapeBtn').onclick=()=>insert({type:'shape',name:'図形',shape:'rect',strokeWidth:4,color:'#145a87',backgroundColor:'#dceeff',...insertionBox('shape')});
     $('studyChoices').innerHTML = $('templateChoices').innerHTML;
-    for (const button of all('#newChoices [data-template]')) {
-        const sample = newPoster(button.dataset.template);
+    function miniature(sample) {
         const frame = document.createElement('span');
         frame.className = 'miniature';
         frame.setAttribute('aria-hidden', 'true');
@@ -1035,14 +1159,32 @@ function bindControls() {
             box.style.borderColor = layer.headingBackgroundColor || layer.backgroundColor;
             frame.append(box);
         }
-        button.prepend(frame);
+        return frame;
     }
-    $('browseTemplates').onclick = () => $('newDialog').showModal();
+    for (const button of all('#newChoices [data-template]')) {
+        const sample = newPoster(button.dataset.template);
+        const spread = document.createElement('span');
+        spread.className = 'template-sheets';
+        spread.append(miniature(sample));
+        if (sample.peer) spread.append(miniature(sample.peer));
+        button.prepend(spread);
+    }
+    function chooseTemplate(finalOnly) {
+        const dialog = /** @type {HTMLDialogElement} */ ($('newDialog'));
+        dialog.classList.toggle('final-only', finalOnly);
+        dialog.setAttribute('aria-labelledby', finalOnly ? 'finalHeading' : 'templateHeading');
+        dialog.showModal();
+        const first = dialog.querySelector(finalOnly ? '[data-template=final2]' : '[data-template=main]');
+        if (first instanceof HTMLButtonElement) first.focus();
+        dialog.scrollTop = 0;
+    }
+    $('finalTemplates').onclick = () => chooseTemplate(true);
+    $('browseTemplates').onclick = () => chooseTemplate(false);
     all('[data-template]').forEach(button => {
         button.onclick = () => startTemplate(button.dataset.template);
     });
     all('[data-view]').forEach(button => button.onclick = () => showPanel(button.dataset.view));
-    $('newBtn').onclick = () => $('newDialog').showModal();
+    $('newBtn').onclick = () => chooseTemplate(false);
     $('saveProjectBtn').onclick = saveProject;
     $('importBtn').onclick = () => $('projectImport').click();
     $('projectImport').onchange = async e => {
@@ -1156,10 +1298,10 @@ function bindControls() {
     $('previewBtn').onclick = togglePreview;
     $('exportBtn').onclick = showExport;
     $('exportQuality').onchange = $('exportFormat').onchange = exportSettings;
-    $('cancelExport').onclick = () => $('exportModal').close();
-    $('confirmExport').onclick = exportPoster;
+    $('cancelExport').onclick = () => exportDialog.close();
+    exportButton.onclick = exportPoster;
     $('printBtn').onclick = () => {
-        $('exportModal').close();
+        exportDialog.close();
         window.print();
     };
     paper.addEventListener('pointerdown', pointerStart);
@@ -1181,7 +1323,7 @@ function bindControls() {
 function init() {
     bindControls();
     replaceProject(model, false);
-    projectHistory.push(snapshot(model));
+    projectHistory.push({ state: snapshot(model) });
     historyIndex = 0;
     savedState = projectHistory[0];
     updateHistory();

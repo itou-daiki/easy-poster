@@ -1,9 +1,10 @@
 const { before, after, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
+const browserType = process.env.TEST_BROWSER === 'webkit' ? webkit : chromium;
 
 let browser;
-before(async () => { browser = await chromium.launch(); });
+before(async () => { browser = await browserType.launch(); });
 after(async () => browser?.close());
 
 async function open(t, width = 1280, options = {}) {
@@ -14,7 +15,7 @@ async function open(t, width = 1280, options = {}) {
         await page.close();
         assert.deepEqual(errors, []);
     });
-    page.setDefaultTimeout(4000);
+    page.setDefaultTimeout(Number(process.env.TEST_TIMEOUT_MS) || 4000);
     await page.goto(process.env.TEST_URL || 'http://127.0.0.1:19032/');
     return page;
 }
@@ -61,6 +62,15 @@ test('本文の一部だけを装飾して保存、再編集、SVG出力',async 
     await restore(p);await check();
     const out=await svg(p);
     assert.match(out,/text-decoration="underline"[^>]*>木陰<\/text>/);
+});
+test('SVGで改行直後の1文字が前後の行の中間にずれない', async t => {
+    const p = await open(t, 390);
+    await p.click('[data-view=layers]');
+    await p.locator('.layer-name').filter({hasText:'問題提起'}).click();
+    await p.fill('#sectionContent','観察開始\n測定終了');
+    const out = await svg(p);
+    assert.ok(out.includes('>観察開始</text>'));
+    assert.ok(out.includes('>測定終了</text>'));
 });
 test('表内の値とキャプションの部分書式を保存する',async t=>{
     const p=await open(t);
@@ -167,4 +177,224 @@ test('再配置後も上下の間隔を一括指定し、編集のたびに自�
     const gaps=await p.evaluate(()=>columnsOf(sections(model)).flatMap(c=>c.slice(1).map((l,i)=>gapBetween(c[i],l))));
     assert.ok(gaps.length>2&&gaps.every(v=>v===17),gaps.join(','));
     assert.equal(await p.evaluate(()=>model.settings.layout.autoGap),true);
+});
+
+test('別々に装飾した語をまとめて書き換え、取り消し・再保存・復元しても本文を重複させない', async t => {
+    const p = await open(t);
+    await p.locator('.layer-name').filter({hasText:'問題提起'}).click();
+    await p.fill('#sectionContent', '木陰と日なた');
+    for (const [from, to, tool] of [[0, 2, '#rangeBold'], [3, 6, '#rangeUnderline']]) {
+        await p.focus('#sectionContent');
+        await p.locator('#sectionContent').evaluate((el, range) => el.setSelectionRange(...range), [from, to]);
+        await p.click(tool);
+    }
+    await p.fill('#sectionContent', '測定結果');
+    const body = p.locator('.section-content').first();
+    assert.equal(await body.textContent(), '測定結果');
+    await p.click('#undoBtn');
+    assert.deepEqual(await body.locator('span').allTextContents(), ['木陰', '日なた']);
+    await p.click('#redoBtn');
+    await restore(p);
+    assert.equal(await body.textContent(), '測定結果');
+});
+
+test('旧版で書式が重なった作品も、競合部分の装飾だけを外して開ける', async t => {
+    const p = await open(t);
+    const data = JSON.parse(await download(p, '#saveProjectBtn'));
+    const section = data.layers.find(l => l.type === 'section');
+    section.content = '測定結果です';
+    section.rich = {content:[{from:0,to:4,bold:true}, {from:0,to:4,underline:true}, {from:4,to:6,bold:true}]};
+    await p.setInputFiles('#projectImport', {name:'旧版.eposter',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+    await p.waitForSelector('#notification:text("書式")');
+    const body = p.locator('.section-content').first();
+    assert.equal(await body.textContent(), '測定結果です');
+    assert.deepEqual(await body.locator('span').allTextContents(), ['です']);
+    await restore(p);
+    assert.equal(await body.textContent(), '測定結果です');
+});
+
+test('A0の1列に広げた見出しが保存・再読込後も左右の余白まで届く', async t => {
+    const p = await open(t);
+    await p.click('#newBtn');
+    await p.click('[data-template=final2]');
+    await p.locator('.layer-name').filter({hasText:'背景'}).click();
+    await p.getByText('1列にする',{exact:true}).click();
+    const width = () => p.locator('.section-heading').first().evaluate(el => el.offsetWidth);
+    assert.equal(await width(), 2270);
+    await restore(p);
+    assert.equal(await width(), 2270);
+});
+
+test('複数の書式がある本文を任意の位置で置換しても、保存前と復元後の文字・装飾が一致する', async t => {
+    const p = await open(t);
+    const count = await p.evaluate(() => {
+        const sample = newPoster('final3');
+        const original = '木陰と日なた';
+        const section = sample.peer.layers.find(l => l.type === 'section');
+        let checked = 0;
+        for (let start=0; start<=original.length; start++) {
+            for (let end=start; end<=original.length; end++) {
+                for (const insert of ['', '雨', '曇りと晴れ', '🌱\n']) {
+                    section.content = original;
+                    section.rich = {content:[{from:0,to:2,bold:true}, {from:3,to:6,underline:true}]};
+                    const expected = original.slice(0,start) + insert + original.slice(end);
+                    editText(section, 'content', expected);
+                    const parsed = parsePoster(JSON.parse(JSON.stringify(sample))).peer.layers.find(l => l.type === 'section');
+                    const formatted = layer => {
+                        const el = document.createElement('div');
+                        richField(el, layer, 'content');
+                        if (el.textContent !== expected) throw Error('本文の変化 ' + [start,end,insert]);
+                        return el.innerHTML;
+                    };
+                    if (formatted(parsed) !== formatted(section)) throw Error('書式の変化 ' + [start,end,insert]);
+                    checked++;
+                }
+            }
+        }
+        return checked;
+    });
+    assert.equal(count, 112);
+});
+
+test('確認のために用紙を切り替えても、戻す・やり直すで変更した紙面を表示する', async t => {
+    const p = await open(t);
+    await p.click('#newBtn');
+    await p.click('[data-template=final2]');
+    await p.locator('.layer-name').filter({hasText:'背景'}).click();
+    await p.fill('#sectionContent', '測定の背景');
+    await p.click('#sheet2');
+    await p.locator('.layer-name').filter({hasText:'結果'}).click();
+    await p.fill('#sectionContent', '測定の結果');
+    await p.click('#sheet1');
+    for (const [button, number, text] of [
+        ['undo', 2, ''], ['undo', 1, ''], ['redo', 1, '測定の背景'], ['redo', 2, '測定の結果']
+    ]) {
+        await p.click('#' + button + 'Btn');
+        assert.equal(await p.getAttribute('#sheet' + number, 'aria-pressed'), 'true', button + number);
+        assert.equal(await p.locator('.section-content').first().textContent(), text);
+    }
+    await p.click('#undoBtn');
+    await p.click('#sheet1');
+    await p.locator('.layer-name').filter({hasText:'背景'}).click();
+    await p.fill('#sectionContent', '背景を修正');
+    assert.ok(await p.isDisabled('#redoBtn'));
+    await p.click('#undoBtn');
+    assert.equal(await p.locator('.section-content').first().textContent(), '測定の背景');
+});
+
+test('印刷前に別の用紙の見切れを検出し、プレビューから該当する本文を直して再確認できる', async t => {
+    const p = await open(t, 390);
+    await p.click('#newBtn');
+    await p.click('[data-template=final2]');
+    await p.click('#sheet2');
+    await p.click('[data-view=layers]');
+    await p.locator('.layer-name').filter({hasText:'結果'}).click();
+    await p.fill('#sectionContent', '正午の記録\n'.repeat(30) + '測定終了');
+    await p.click('#sheet1');
+    await p.click('#previewBtn');
+    await p.click('#exportBtn');
+    assert.match(await p.innerText('#exportModal'), /2枚目.*結果.*本文/);
+    assert.match(await p.innerText('#printBtn'), /2枚/);
+    for (const format of ['svg','png','jpg','pdf']) {
+        await p.selectOption('#exportFormat', format);
+        assert.match(await p.innerText('#confirmExport'), format === 'pdf' ? /2枚/ : /1枚目/);
+    }
+    assert.equal(await p.locator('#printSheets .canvas').count(), 0);
+    assert.equal(await p.getAttribute('#sheet1','aria-pressed'), 'true');
+    await p.locator('#exportIssues button').first().press('Enter');
+    assert.equal(await p.getAttribute('#sheet2','aria-pressed'), 'true');
+    assert.ok(await p.locator('#sectionContent:focus').count());
+    assert.match(await p.inputValue('#sectionContent'), /測定終了/);
+    await p.fill('#sectionContent', '木陰の気温は29℃だった。');
+    await p.click('#exportBtn');
+    assert.equal(await p.locator('#exportIssues button').count(), 0);
+    await p.click('#cancelExport');
+    await p.click('#undoBtn');
+    assert.ok(await p.isVisible('#overflowWarning'));
+    await p.click('#redoBtn');
+    assert.ok(await p.isHidden('#overflowWarning'));
+});
+
+test('本文の見切れを高さで解消し、下の欄を動かす。収まらないときは配置を保つ', async t => {
+    const p = await open(t);
+    await p.locator('.layer-name').filter({hasText:'問題提起'}).click();
+    const layout = () => p.locator('.section-element').evaluateAll(nodes =>
+        nodes.map(n => [n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight]));
+    const start = await layout();
+    const body = '気温と日射の関係\n登校時の気温\n正午の気温\n下校時の気温\n日陰の面積';
+    await p.fill('#sectionContent', body);
+    assert.ok(await p.isVisible('#fitContent'));
+    await p.click('#fitContent');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    assert.equal(await p.inputValue('#sectionContent'), body);
+    const next = await layout();
+    const delta = next[0][3] - start[0][3];
+    assert.ok(delta > 0);
+    assert.equal(next[1][1], start[1][1] + delta);
+    assert.deepEqual(next.slice(4), start.slice(4));
+    assert.deepEqual(next[0].slice(0,3), start[0].slice(0,3));
+    await p.click('#undoBtn');
+    assert.deepEqual(await layout(), start);
+    assert.ok(await p.isVisible('#fitContent'));
+    await p.fill('#sectionContent', body.repeat(40));
+    await p.click('#fitContent');
+    assert.match(await p.innerText('#notification'), /収まりません/);
+    assert.deepEqual(await layout(), start);
+    await p.fill('#sectionContent', '木陰の気温を測る。');
+    assert.ok(await p.isHidden('#fitContent'));
+});
+
+test('用紙から課題研究の最終発表を選び、両方の紙面の見本を見て2段・3段を選べる', async t => {
+    const p = await open(t, 390);
+    await p.click('#paperPanel #finalTemplates');
+    assert.equal(await p.locator('#newDialog [data-template=final2]:focus').count(), 1);
+    assert.equal(await p.locator('#newDialog [data-template=final3] .miniature').count(), 2);
+    await p.keyboard.press('Tab');
+    await p.keyboard.press('Enter');
+    assert.equal(await p.locator('.section-heading').count(), 6);
+    await p.click('#sheet2');
+    assert.match(await p.innerText('#posterCanvas'), /結果②/);
+    await p.click('#undoBtn');
+    assert.equal(await p.locator('.section-heading').first().textContent(), 'Ⅰ　問題提起');
+});
+
+test('表、表示できないグラフ、長いグラフ見出しを区別し、非表示なら印刷の指摘から外す', async t => {
+    const p = await open(t);
+    await p.click('#addTableBtn');
+    await p.fill('#tableData', '日,気温\n' + '1,29\n'.repeat(24));
+    await p.click('#addChartBtn');
+    await p.fill('#chartData', '条件,気温\n木陰,未測定');
+    await p.click('#exportBtn');
+    const issues = p.locator('#exportIssues button');
+    assert.equal(await issues.count(), 2);
+    assert.match(await issues.first().innerText(), /表が枠外/);
+    await issues.last().click();
+    assert.ok(await p.isVisible('#chartData:focus'));
+    await p.fill('#chartData', '条件,気温（℃）\n木陰,29\n日なた,32');
+    await p.fill('#chartTitle', '校庭の地表面温度の測定結果'.repeat(6));
+    await p.click('#exportBtn');
+    assert.equal(await issues.count(), 2);
+    await issues.last().click();
+    assert.ok(await p.isVisible('#chartTitle:focus'));
+    await p.fill('#chartTitle', '地表面温度（℃）');
+    await p.locator('.layer-item').filter({hasText:'表'}).filter({has:p.locator('.layer-name:text-is("表")')}).locator('.visibility-btn').click();
+    await p.click('#exportBtn');
+    assert.equal(await issues.count(), 0);
+});
+
+test('高さの自動調整で最下段の本文が新たに欠ける場合は、変更も履歴追加もしない', async t => {
+    const p = await open(t);
+    await p.locator('.layer-name').filter({hasText:'探究計画'}).click();
+    const plan = Array(11).fill('日射量と温度を測る').join('\n');
+    await p.fill('#sectionContent', plan);
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.locator('.layer-name').filter({hasText:'問題提起'}).click();
+    await p.fill('#sectionContent', Array(6).fill('校庭の気温の差').join('\n'));
+    const before = await download(p,'#saveProjectBtn');
+    await p.click('#fitContent');
+    assert.match(await p.innerText('#notification'), /探究計画.*収まりません/);
+    assert.deepEqual(await download(p,'#saveProjectBtn'), before);
+    await p.click('#undoBtn');
+    assert.equal(await p.locator('.section-content').first().textContent(), '');
+    assert.equal(await p.locator('.section-content').nth(3).textContent(), plan);
 });

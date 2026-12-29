@@ -385,20 +385,21 @@ function syncType(){
     $('pageNav').hidden=!model.peer;
     $('posterSize').disabled=!!model.peer;
     for(let i=0;i<2;i++) $('sheet'+(i+1)).setAttribute('aria-pressed',String(model.pageIndex===i));
-    $('exportFormat').querySelector('option[value="svg"]').textContent=model.peer?'SVG（表示中の1枚）':'SVG（ベクター）';
 }
 const sizedRatio = project=>Math.min(project.canvas.width,project.canvas.height)/1191;
 function sheets() {
     return !model.peer?[model]:model.pageIndex ? [model.peer,model] : [model,model.peer];
 }
+function onSheet(project, index) {
+    if (!project.peer || index == null || project.pageIndex === index) return project;
+    const {peer, pageIndex, ...page} = project;
+    return {...snapshot(peer), metadata:{...page.metadata}, pageIndex:index, peer:page};
+}
 function changeSheet(index) {
-    if(!model.peer || model.pageIndex===index)return;
-    const {peer,pageIndex,...page}=model;
-    const saved=projectHistory[historyIndex]===savedState;
-    replaceProject({...snapshot(peer),metadata:{...page.metadata},pageIndex:index,peer:page},false);
-    projectHistory[historyIndex]=snapshot(model);
-    if(saved)savedState=projectHistory[historyIndex];
-    if(!saved) scheduleDraft();
+    if (!model.peer || model.pageIndex === index) return;
+    // Navigation updates the recovery copy, never the sheet recorded for redo.
+    replaceProject(onSheet(model, index), false);
+    scheduleDraft();
 }
 function sharedEdit(change) {
     if(model.peer) model.peer=snapshot(model.peer);
@@ -466,12 +467,12 @@ function bindType() {
     };
 }
 
-function buildPrintedPages() {
+function buildPrintedPages(pages = sheets()) {
     const host=$('printSheets');
     host.replaceChildren();
     const original=model;
     try {
-        for(const page of sheets()){
+        for(const page of pages){
             model=page;
             const wrap=document.createElement('div'), canvas=document.createElement('div');
             wrap.className='printed-sheet';
