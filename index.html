@@ -32,10 +32,16 @@
             </nav>
             <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
         </header>
-        <div id="draft" hidden>
-            <strong>このタブに作業中の作品があります。</strong>
-            <button id="restoreDraft" class="btn-primary">続きを開く</button>
-            <button id="discardDraft">破棄する</button>
+        <div id="draft" role="dialog" aria-modal="true" aria-labelledby="draftName" aria-describedby="draftInfo" hidden>
+            <p class="draft-label">このタブに一時保存した作品</p>
+            <h2 id="draftName"></h2>
+            <p id="draftInfo"></p>
+            <div class="draft-actions">
+                <button id="restoreDraft" class="btn-primary">続きを開く</button>
+                <button id="backupDraft">ファイルで保存（.eposter）</button>
+            </div>
+            <p id="draftStatus" role="status"></p>
+            <button id="discardDraft">一時保存を破棄する</button>
         </div>
         <main class="main-content">
             <aside class="library">

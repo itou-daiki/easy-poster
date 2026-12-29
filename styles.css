@@ -86,8 +86,18 @@ p { margin: 0 0 12px; color: var(--muted); }
 .file-status input:hover { background: var(--tint); }
 #saveStatus { display: block; color: var(--muted); font-size: 12px; }
 #saveStatus:empty::after { content: "編集用ファイルは .eposter"; }
-#draft { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); max-width: 92%; width: max-content; z-index: 6; padding: 24px; border: 2px solid var(--ink); background: var(--paper); box-shadow: 0 0 0 150vmax #0a192d77; }
-#draft strong { display: block; margin-bottom: 12px; }
+#draft {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 6;
+    width: min(480px, 92%); max-height: 90dvh; overflow: auto; padding: clamp(18px, 4vw, 28px);
+    background: var(--paper); border-top: 5px solid var(--blue); box-shadow: 0 0 0 150vmax #0a192d88;
+}
+#draft .draft-label { margin: 0 0 8px; color: var(--deep); font-weight: 700; }
+#draftName { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+#draftInfo { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+.draft-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.draft-actions button { flex: auto; min-height: 44px; font-size: 15px; }
+#draftStatus:empty { display: none; }
+#discardDraft { display: block; border: 0; color: var(--error); margin: 14px auto 0; text-decoration: underline; text-underline-offset: 3px; }
 .main-content {
     flex: 1;
     min-height: 0;

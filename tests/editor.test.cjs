@@ -21,8 +21,8 @@ async function open(t, width = 1280, options = {}) {
 
 const fs = require('node:fs/promises');
 const size = p => p.locator('#posterCanvas').evaluate(el => [el.offsetWidth, el.offsetHeight]);
-async function download(p, selector) {
-    const [file] = await Promise.all([p.waitForEvent('download'), p.click(selector)]);
+async function download(p, selector, timeout = 4000) {
+    const [file] = await Promise.all([p.waitForEvent('download', { timeout }), p.click(selector)]);
     return fs.readFile(await file.path());
 }
 
@@ -151,7 +151,8 @@ test('画像追加とPDF出力、入力ラベル', async t => {
     assert.deepEqual(unnamed, []);
     await p.click('#exportBtn');
     await p.selectOption('#exportFormat', 'pdf');
-    const data = await download(p, '#confirmExport');
+    // Rasterizing an A0 sheet for PDF takes longer than an editor interaction.
+    const data = await download(p, '#confirmExport', 20000);
     assert.equal(data.subarray(0, 5).toString(), '%PDF-');
 });
 
@@ -519,6 +520,39 @@ test('配信元以外を遮断した教室でもPDFを作れる', async t => {
     assert.equal(await p.evaluate(() => Boolean(window.html2canvas && window.jspdf)), true);
     await p.click('#exportBtn');
     await p.selectOption('#exportFormat', 'pdf');
-    const pdf = await download(p, '#confirmExport');
+    const pdf = await download(p, '#confirmExport', 20000);
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('復元の確認中にCtrl+Sを押しても初期ひな形ではなく用紙2枚の一時保存を取り出す', async t => {
+    const p = await open(t, 390);
+    await p.click('#newBtn');
+    await p.click('#newChoices [data-template="final2"]');
+    await p.fill('#projectTitle', '観察記録');
+    await p.click('#sheet2');
+    await p.waitForSelector('#saveStatus:text("このタブに一時保存")');
+    await p.reload();
+    const [file] = await Promise.all([p.waitForEvent('download'), p.keyboard.press('Control+s')]);
+    const saved = JSON.parse(await fs.readFile(await file.path(), 'utf8'));
+    assert.equal(saved.metadata.title, '観察記録');
+    assert.equal(saved.pageIndex, 1);
+    assert.ok(saved.peer.layers.length);
+    assert.match(await p.innerText('#draft'), /観察記録/);
+    assert.match(await p.innerText('#draft'), /2枚目/);
+    assert.ok(await p.isVisible('#draft'));
+    await p.press('#restoreDraft', 'Enter');
+    assert.equal(await p.inputValue('#projectTitle'), '観察記録');
+});
+
+test('読み取れない一時保存も元データを退避でき、破棄を取り消せる', async t => {
+    const p = await open(t);
+    const damaged = '{"metadata":{"title":"調査記録"';
+    await p.evaluate(raw => sessionStorage.setItem('easyPoster.work.v2', raw), damaged);
+    await p.reload();
+    await p.click('#restoreDraft');
+    assert.ok(await p.isVisible('#draft'));
+    p.once('dialog', dialog => dialog.dismiss());
+    await p.click('#discardDraft');
+    assert.equal((await download(p, '#backupDraft')).toString(), damaged);
+    assert.ok(await p.isVisible('#draft'));
 });

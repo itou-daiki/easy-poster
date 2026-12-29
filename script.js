@@ -30,11 +30,11 @@ function notify(message) {
     noticeTimer = setTimeout(() => { $('notification').hidden = true; }, 3800);
 }
 
-function download(blob, extension) {
+function download(blob, extension, title = model.metadata.title) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = (model.metadata.title.trim() || 'poster').replace(/[\\/:*?"<>|]/g, '_') + '.' + extension;
+    anchor.download = (title.trim() || 'poster').replace(/[\\/:*?"<>|]/g, '_') + '.' + extension;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 12000);
 }
@@ -853,6 +853,13 @@ function pointerFinish(event) {
 
 function shortcuts(event) {
     if (event.isComposing || document.querySelector('dialog[open]')) return;
+    if (!$('draft').hidden) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            $('backupDraft').click();
+        }
+        return;
+    }
     if (event.key === 'Escape') {
         if (preview) togglePreview();
         else if (viewport.classList.contains('panning')) panMode(false);
@@ -1163,7 +1170,10 @@ function bindControls() {
         if (e.target === viewport && !viewport.classList.contains('panning')) select(null);
     });
     document.addEventListener('keydown', shortcuts);
-    new ResizeObserver(() => { if (fit) fitPaper(); }).observe(viewport);
+    // Fitting can itself resize the toolbar and canvas. Wait until the next frame.
+    new ResizeObserver(() => {
+        if (fit) requestAnimationFrame(() => { if (fit) fitPaper(); });
+    }).observe(viewport);
     mobile.addEventListener('change', updateMobile);
     updateMobile();
 }
@@ -1175,23 +1185,49 @@ function init() {
     historyIndex = 0;
     savedState = projectHistory[0];
     updateHistory();
+    let pendingDraft;
     try {
-        if (sessionStorage.getItem(draftKey)) {
+        pendingDraft = sessionStorage.getItem(draftKey);
+        if (pendingDraft) {
             $('draft').hidden = false;
             document.querySelector('main').inert = true;
             document.querySelector('header').inert = true;
+            try {
+                const data = JSON.parse(pendingDraft);
+                $('draftName').textContent = typeof data.metadata?.title === 'string' && data.metadata.title.trim()
+                    ? data.metadata.title.slice(0, 100) : '無題のポスター';
+                const count = data.layers.length + (data.peer?.layers.length || 0);
+                const sheets = data.peer ? `用紙2枚（${data.pageIndex + 1}枚目を編集中）` : '用紙1枚';
+                const elements = document.createElement('span');
+                elements.textContent = `配置した要素 ${count}点`;
+                $('draftInfo').replaceChildren(sheets, elements);
+            } catch {
+                $('draftName').textContent = '作品情報を読み取れません';
+                $('draftInfo').textContent = '破棄する前に元のデータをファイルに保存できます。';
+            }
+            $('restoreDraft').focus();
         }
     } catch {
         $('saveStatus').textContent = 'このタブでは一時保存できません';
     }
+    $('backupDraft').onclick = () => {
+        try {
+            // Keep the original bytes available even when an image cannot be decoded.
+            download(new Blob([pendingDraft], { type: 'application/json' }), 'eposter', $('draftName').textContent);
+            $('draftStatus').textContent = 'ダウンロードを開始しました。保存先を確認してください。';
+        } catch {
+            $('draftStatus').textContent = 'ダウンロードできません。空き容量と設定を確認してください。';
+        }
+    };
     function dismiss() {
+        pendingDraft = null;
         $('draft').hidden = true;
         document.querySelector('main').inert = false;
         document.querySelector('header').inert = false;
     }
     $('restoreDraft').onclick = async () => {
         try {
-            await openProject(JSON.parse(sessionStorage.getItem(draftKey)), true);
+            await openProject(JSON.parse(pendingDraft), true);
             if ($('draft').hidden) dismiss();
         } catch {
             notify('一時保存データを開けませんでした。');
