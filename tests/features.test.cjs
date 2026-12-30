@@ -1446,3 +1446,56 @@ test('紙面の表示位置は別々に保ち、クリックで選んだタイ�
     await p.click('#undoBtn');
     assert.equal(await p.textContent('.title .text-content'),'養液の濃度と葉の色');
 });
+
+test('発表前チェックで表と別紙の図の値を比べ、選んだ区分だけ反映して元に戻せる',async t=>{
+    const p=await open(t);
+    await p.click('#sampleBtn');
+    await pickLayer(p,'表1');
+    await p.fill('#tableData',(await p.inputValue('#tableData')).replace('5.4,5.1,5.7,5.4','7.8,7.5,7.2,7.5'));
+    await restore(p);
+    await p.click('#exportBtn');
+    await p.selectOption('#exportFormat','pdf');
+    assert.ok(await p.isEnabled('#confirmExport'));
+    assert.ok(await p.isEnabled('#printBtn'));
+    assert.match(await p.innerText('#exportIssues'),/図2.*20 cm.*表1.*7\.5.*5\.4/);
+    await p.click('#reviewExport');
+    const issue=p.locator('#reviewIssues button').filter({hasText:/2枚目.*図3.*20 cm/});
+    assert.equal(await issue.count(),1);
+    await issue.press('Enter');
+    assert.equal(await p.getAttribute('#sheet2','aria-pressed'),'true');
+    const old=await p.inputValue('#chartData');
+    assert.match(old,/20,5\.4,5\.1,5\.7/);
+    await p.click('#useTableRow');
+    assert.equal(await p.inputValue('#chartData'),old.replace('20,5.4,5.1,5.7','20,7.8,7.5,7.2'));
+    await p.click('#sheet1');await p.click('#undoBtn');
+    assert.equal(await p.evaluate(()=>model.layers.find(l=>l.type==='chart').chartData),old);
+    await p.click('#redoBtn');
+    await p.click('#exportBtn');
+    assert.equal(await p.locator('#exportIssues button').count(),1);
+    await p.click('#exportIssues button');await p.click('#useTableRow');
+    assert.match(await p.inputValue('#chartData'),/20,7\.5/);
+    await restore(p);
+    assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
+});
+
+test('参照した図の誤削除と非表示を両面で確認し、全角の参照に戻って直せる',async t=>{
+    const p=await open(t,390,{hasTouch:true});
+    await p.tap('#sampleBtn');
+    await p.tap('[data-view=layers]');await pickLayer(p,'結果の読み取り');
+    await p.fill('#sectionContent','表 １と図2を比較した。ばらつきは図３を参照。');
+    await p.tap('#sheet2');await p.tap('[data-view=layers]');await pickLayer(p,'図3');
+    await p.keyboard.press('Delete');await p.tap('#sheet1');await p.tap('#exportBtn');
+    assert.match(await p.innerText('#exportIssues'),/1枚目.*図３/);
+    await p.tap('#exportIssues button');
+    assert.equal(await p.locator('#sectionContent').evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)),'図３');
+    await p.tap('#undoBtn');
+    assert.equal(await p.locator('.chart circle').count(),9);
+    assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
+    await p.tap('[data-view=layers]');await p.locator('.layer-item').filter({hasText:'図3'}).locator('.visibility-btn').tap();
+    await p.tap('#exportBtn');await p.tap('#reviewExport');
+    assert.match(await p.innerText('#reviewIssues'),/図３/);
+    await p.tap('#reviewIssues button');
+    await p.fill('#sectionContent','表１と図２を確認。発表1回目。');
+    assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
+    assert.equal(await p.evaluate(()=>inspectPoster().printIssues.length),0);
+});

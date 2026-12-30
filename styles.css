@@ -227,6 +227,9 @@ p { margin: 0 0 12px; color: var(--muted); }
 #chartData { min-height: 108px; }
 #chartFeedback { font-size: 13px; color: var(--error); }
 #chartFeedback:empty { display: none; }
+#chartComparison:not(:empty) { margin-top:8px; padding:8px; background:var(--active); border-left:3px solid var(--blue); overflow-wrap:anywhere; }
+#chartComparison p { margin:0; font-size:14px; font-variant-numeric:tabular-nums; }
+#chartComparison button { width:100%; min-height:44px; }
 .chart-annotations { margin-bottom: 12px; }
 #propertiesContent h3 { margin: 12px 0 4px; font-size: 14px; }
 .significance-options { display: grid; grid-template-columns: repeat(6,1fr); gap: 3px; }
@@ -497,7 +500,8 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 #preflightDialog { width:min(560px,96%); max-height:92dvh; overflow:auto; }
 #preflightDialog h3 { font-size:16px; margin:18px 0 0; }
 #reviewIssues { display:grid; gap:5px; }
-#reviewIssues button { text-align:left; font-size:14px; padding:8px; overflow-wrap:anywhere; }
+#reviewIssues button { text-align:left; font-size:14px; font-weight:500; padding:8px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; min-height:44px; }
+#reviewIssues strong { font-weight:700; }
 #reviewIssues .blocking, #exportWarning { color:var(--error); }
 #reviewQuestions { padding-left:1.3em; font-size:14px; }
 #reviewQuestions li { margin-block:6px; }

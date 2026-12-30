@@ -621,9 +621,15 @@ function editIssue(issue) {
     const layer = model.layers.find(l => l.id === issue.id);
     select(layer);
     layerElement(layer).scrollIntoView({block:'nearest', inline:'nearest'});
+    if (issue.compare && $('useTableRow')) {
+        $('useTableRow').focus({preventScroll:true});
+        $('chartComparison').scrollIntoView({block:'nearest'});
+        return;
+    }
     const input = $('propertiesContent').querySelector('[data-key="' + issue.field + '"]');
     if (!(input instanceof HTMLElement)) return;
     input.focus({preventScroll:true});
+    if (issue.start!=null && input instanceof HTMLTextAreaElement) input.setSelectionRange(issue.start,issue.end);
     input.scrollIntoView({block:'center'});
 }
 
@@ -655,6 +661,7 @@ function checkOverflow() {
     warning.onclick = first ? () => editIssue(first) : null;
     if ($('chartFeedback') && selected?.type === 'chart') {
         $('chartFeedback').textContent = layerElement(selected)?.querySelector('.chart-error')?.textContent || '';
+        updateChartComparison(selected);
     }
     updateFitButton();
 }
@@ -1149,8 +1156,11 @@ function renderProperties() {
         const instructions=document.createElement('summary');
         instructions.textContent='データの入力方法';
         help.append(instructions,hint);
-        data.setAttribute('aria-describedby','chartFeedback');
-        host.append(feedback,help);
+        const comparison=document.createElement('div');
+        comparison.id='chartComparison';
+        data.setAttribute('aria-describedby','chartFeedback chartComparison');
+        host.append(feedback,comparison,help);
+        updateChartComparison(layer);
         const axes = group();
         const xLabel = field('xAxisLabel','横軸名・単位','text','xAxisLabel',axes);
         const yLabel = field('yAxisLabel','縦軸名・単位','text','yAxisLabel',axes);
@@ -1183,7 +1193,7 @@ function renderProperties() {
         field('number','図表番号','text','figureNumber',caption);
         field('caption','キャプション','text','caption',caption);
         const dataField=$('chartData') || $('tableData');
-        if(dataField) ($('chartFeedback') || dataField.closest('label')).after(caption);
+        if(dataField) ($('chartComparison') || dataField.closest('label')).after(caption);
     }
     if(['table','shape','chart'].includes(layer.type))
         action('この要素をSVGで保存',()=>{
