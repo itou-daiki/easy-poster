@@ -20,6 +20,7 @@ const toolPaths = {
     redoBtn:'M15 5l6 6-6 6M20 11H10q-7 0-7 8',
     focusBtn:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
     panBtn:'M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-6q0-3 3-1l2 2z',
+    slidesBtn:'M3 4h18v12H3zM12 16v5M7 21h10M8 8h8M8 11h5',
     startTitle:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
     sampleBtn:'M2 11L22 3l-7 18-4-7zM11 14L22 3M11 14l-2 6 4-3',
     preflightBtn:'M6 4h12v17H4V4h2M9 3h6v3H9zM7 13l3 3 5-6',
@@ -112,7 +113,7 @@ function searchLayers() {
             const source=match.replace(/\s+/g,' ').trim();
             const start=Math.max(0,normalize(source).indexOf(query)-10);
             const block=isFigure(layer) && sections(page).find(s=>contains(s,layerBounds(layer)));
-            location.textContent=[model.peer?(index+1)+'枚目':'',block?.heading,layer.visible?'':'非表示'].filter(Boolean).join(' ・ ');
+            location.textContent=[(model.peer||model.deck)?(index+1)+'枚目':'',block?.heading,layer.visible?'':'非表示'].filter(Boolean).join(' ・ ');
             excerpt.textContent=(start?'…':'')+source.slice(start,start+58)+(source.length>start+58?'…':'');
             if (location.textContent) button.append(location);
             if (match!==title) {
@@ -130,7 +131,7 @@ function searchLayers() {
             results.append(button);
         }
     }
-    count.textContent=results.childElementCount ? (model.peer?'2枚から ':'')+results.childElementCount+'件' : '一致する要素がありません';
+    count.textContent=results.childElementCount ? (model.deck||model.peer?sheets().length+'枚から ':'')+results.childElementCount+'件' : '一致する要素がありません';
 }
 
 // This is a temporary view of the selected artwork, never a document edit.

@@ -10,7 +10,7 @@ async function editablePresentation(format) {
     deck.defineLayout({name:'Poster', width:w/25.4, height:h/25.4});
     deck.layout = 'Poster';
     deck.title = model.metadata.title;
-    deck.author = 'easyPoster';
+    deck.author = 'easyPresent';
     const host = $('printSheets');
     try {
         buildPrintedPages();
@@ -191,8 +191,15 @@ function presentationChart(slide, layer, svg, origin, format) {
         const data = type === 'scatter' ? [{name:axes.x,values:points.map(p=>p.x)},{name:axes.y,values}] :
             [{name:axes.y,labels:points.map(p=>p.name),values}];
         const font = layer.fontSize;
+        // Match the plotted limits and ticks. PptxGenJS otherwise formats
+        // values as integers, even for decimal measurements.
+        const {minimum,maximum,ticks}=chartScale(
+            values.reduce((n,v)=>Math.min(n,v),Infinity),
+            values.reduce((n,v)=>Math.max(n,v),-Infinity),simpleBar);
         slide.addChart(type,data,{...slideRect(svg,origin),objectName:chartNames[type],barDir:'col',
             chartColors:[slideColor(layer.color)],showLegend:false,showTitle:!!title,title,titleFontSize:font,
+            dataLabelFormatCode:'General',valAxisLabelFormatCode:'General',
+            valAxisMinVal:minimum,valAxisMaxVal:maximum,valAxisMajorUnit:Number((ticks[1]-ticks[0]).toPrecision(14)),
             chartArea:{fill:{color:'FFFFFF'}}, showValue:type!=='scatter',dataLabelPosition:type==='line'?'t':'outEnd',
             catAxisLabelFontSize:font*.85,valAxisLabelFontSize:font*.8,dataLabelFontSize:font*.8,
             showCatAxisTitle:true,catAxisTitle:axes.x,catAxisTitleFontSize:font*.85,

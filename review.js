@@ -150,6 +150,7 @@ function inspectPoster() {
                 const r=layerBounds(l);
                 if(r.x<-.01 || r.y<-.01 || r.x+r.width>page.canvas.width+.01 || r.y+r.height>page.canvas.height+.01)
                     messages.push('用紙からはみ出しています。');
+                if(l.slideRole==='body' && !l.text.trim() && !page.layers.some(item=>item.visible && ['image','table','chart'].includes(item.type)))messages.push('本文や図表を入れてください。');
                 if(l.type==='title' && (!l.text.trim() || l.text==='研究タイトル'))messages.push('研究の題名を入力してください。');
                 if(l.type==='affiliation' && (!l.text.trim() || /学校名.*発表者名|^発表者名・所属$/.test(l.text)))
                     messages.push('所属や発表者の表記を確認してください。');

@@ -82,6 +82,7 @@ function snapshot(value) {
 function commit(key, undoSheet = model.pageIndex) {
     paper.parentElement.querySelector('.entry-guides')?.remove();
     const now = Date.now();
+    if(model.deck) refreshSlideTitle();
     const combine = key && key === lastEdit?.key && now - lastEdit.time < 900
         && historyIndex === projectHistory.length - 1 && projectHistory[historyIndex] !== savedState;
     lastEdit = { key, time: now };
@@ -112,7 +113,7 @@ function replaceProject(next, addHistory = true) {
     showPanel('paper');
     panMode(false);
     viewport.scrollTo(0,0);
-    fitPaper(preview || !model.layers.length ? 'page' : 'width');
+    fitPaper(preview || model.deck || !model.layers.length ? 'page' : 'width');
     if (addHistory) {
         otherView=null;
         if (studioMode) document.dispatchEvent(new Event('poster:replace'));
@@ -141,7 +142,7 @@ function moveHistory(direction) {
 
 function saveProject() {
     try {
-        download(new Blob([JSON.stringify(model)], { type: 'application/json' }), 'eposter');
+        download(new Blob([JSON.stringify(model)], { type: 'application/json' }), model.deck?'epresent':'eposter');
         savedState = projectHistory[historyIndex];
         notify('作品ファイルのダウンロードを開始しました。保存先を確認してください。');
     } catch {
@@ -155,7 +156,7 @@ async function openProject(data, recovery = false) {
     try {
         const repairs = {overlap:false};
         const next = parsePoster(data, false, repairs);
-        for (const layer of [...next.layers,...(next.peer?.layers||[])]) {
+        for (const layer of [...next.layers,...(next.peer?.layers||[]),...(next.deck||[]).flatMap(s=>s.layers)]) {
             if (layer.type === 'image' && layer.src) {
                 const img = new Image();
                 img.src = layer.src;
@@ -264,6 +265,7 @@ function syncPaper() {
     $('templateName').textContent = posterTemplates[template]?.name ?? (template === 'blank' ? '白紙' : '保存したレイアウト');
     const mm = paperMillimeters(model);
     $('paperInfo').textContent = sizes[size] ? size.toUpperCase() + '　' + mm.join(' × ') + ' mm' : width + ' × ' + height + ' px';
+    syncSlides();
     $('printSize').textContent = '@page { size: ' + mm[0] + 'mm ' + mm[1] + 'mm; margin: 0; }';
     paper.style.setProperty('--print-scale', mm[0] * 96 / 25.4 / width);
     paper.style.width = width + 'px';
@@ -366,6 +368,10 @@ function showPanel(view) {
 }
 
 function nameOf(layer) {
+    if (layer.slideRole && !layer.text) {
+        const roleNames={panel:'背景の帯',rule:'区切り線',accent:'アクセント',body:'本文を入力',heading:'見出しを入力'};
+        if(roleNames[layer.slideRole])return roleNames[layer.slideRole];
+    }
     if (layer.type === 'section') return layer.heading || '項目';
     if (layer.type === 'text') return layer.text.trim() || '文字';
     if (layer.type === 'shape') return [shapeNames[layer.shape], layer.text.trim()].filter(Boolean).join('　');
@@ -518,7 +524,11 @@ function renderLayer(layer, dest=paper) {
         content.style.textAlign = layer.textAlign;
     }
     const design = posterDesigns[layout.design];
-    if (design?.accent && (layer.type === 'section' || layer.type === 'title')) {
+    if(layer.slideRole && dest===paper && layer.prompt) {
+        const body=el.querySelector('.text-content');
+        if(body)body.dataset.prompt=layer.prompt;
+    }
+    if (!model.slideId && design?.accent && (layer.type === 'section' || layer.type === 'title')) {
         el.dataset.design = layout.design;
         const rule = document.createElement('span');
         rule.className = 'design-accent ' + design.rule;
@@ -1532,6 +1542,11 @@ function shortcuts(event) {
         }
         return;
     }
+    if (model.deck && ['PageUp','PageDown'].includes(event.key) && (preview || event.altKey)) {
+        event.preventDefault();
+        changeSheet(model.pageIndex+(event.key==='PageUp'?-1:1));
+        return;
+    }
     if (model.peer && event.altKey && !event.ctrlKey && !event.metaKey && ['PageUp','PageDown'].includes(event.key)) {
         event.preventDefault();
         changeSheet(event.key==='PageUp'?0:1);
@@ -1638,7 +1653,7 @@ function exportSettings() {
         button.setAttribute('aria-pressed',String(format===button.dataset.export));
     }
     if (!exportButton.hasAttribute('aria-busy')) {
-        const target = !model.peer ? '' : ['pdf','pptx','canva'].includes(format) ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
+        const target = !model.peer && !model.deck ? '' : ['pdf','pptx','canva'].includes(format) ? (model.deck?'全'+sheets().length+'枚を':'2枚とも') : (model.pageIndex + 1) + '枚目を';
         exportButton.textContent = target + 'ダウンロード';
     }
     const tips = {
@@ -1681,7 +1696,7 @@ function showExport() {
     $('notification').hidden = true;
     const review = inspectPoster();
     const list = $('exportIssues');
-    const prefix = i => model.peer ? (i + 1) + '枚目　' : '';
+    const prefix = i => model.peer || model.deck ? (i + 1) + '枚目　' : '';
     list.replaceChildren();
     for (const issue of review.printIssues) {
         const button = document.createElement('button');
@@ -1693,7 +1708,7 @@ function showExport() {
         button.onclick = () => editIssue(issue);
         list.append(button);
     }
-    $('printBtn').textContent = model.peer ? '2枚とも印刷・PDF保存' : '印刷・PDF保存';
+    $('printBtn').textContent = model.deck ? '全'+sheets().length+'枚を印刷・PDF保存' : model.peer ? '2枚とも印刷・PDF保存' : '印刷・PDF保存';
     $('exportPaper').textContent = $('paperInfo').textContent + (model.peer ? '　全2枚' : '');
     const update = () => {
         updateExportReview(review);
@@ -1728,7 +1743,7 @@ async function exportPoster() {
         }
         await document.fonts.ready;
         const { width, height } = model.canvas;
-        if(format==='pdf' && model.peer) {
+        if(format==='pdf' && (model.peer || model.deck)) {
             await saveTwoPagePDF(exportSettings());
             exportDialog.close();
             return;
@@ -1741,6 +1756,7 @@ async function exportPoster() {
                 doc.body.replaceChildren(copy);
                 copy.style.transform = 'none';
                 copy.classList.remove('grid');
+                copy.querySelectorAll('[data-prompt]').forEach(node=>node.removeAttribute('data-prompt'));
                 copy.querySelectorAll('.edit-handle, .empty-badge').forEach(node => node.remove());
                 copy.querySelectorAll('.selected').forEach(node => node.classList.remove('selected'));
             }
@@ -1782,6 +1798,7 @@ function bindControls() {
     $('addShapeBtn').onclick=()=>insert({type:'shape',name:'図形',shape:'rect',rotation:0,strokeWidth:4,
         text:'',textColor:ink,fontSize:Math.round(20*sizedRatio(model)),color:'#145a87',backgroundColor:'#dceeff',...insertionBox('shape')});
     bindTemplatePicker();
+    bindSlides();
     $('studioGuideBtn').hidden = studioMode;
     $('studioGuideBtn').onclick = () => $('studioGuide').showModal();
     $('downloadForStudio').onclick = saveProject;
@@ -1946,7 +1963,7 @@ function init() {
     // The Studio integration owns persistence and access checks. A standalone
     // tab's recovery copy must never become a shared document.
     if (studioMode) return;
-    let pendingDraft;
+    let pendingDraft, draftExtension='eposter';
     try {
         pendingDraft = sessionStorage.getItem(draftKey);
         if (pendingDraft) {
@@ -1955,10 +1972,14 @@ function init() {
             document.querySelector('header').inert = true;
             try {
                 const data = JSON.parse(pendingDraft);
+                if(Array.isArray(data.deck)){
+                    draftExtension='epresent';
+                    $('backupDraft').textContent='ファイルで保存（.epresent）';
+                }
                 $('draftName').textContent = typeof data.metadata?.title === 'string' && data.metadata.title.trim()
                     ? data.metadata.title.slice(0, 100) : '無題のポスター';
-                const count = data.layers.length + (data.peer?.layers.length || 0);
-                const sheets = data.peer ? `用紙2枚（${data.pageIndex + 1}枚目を編集中）` : '用紙1枚';
+                const count = data.layers.length + (data.peer?.layers.length || 0) + (data.deck||[]).reduce((n,s)=>n+s.layers.length,0);
+                const sheets = data.deck ? 'スライド'+(data.deck.length+1)+'枚' : data.peer ? `用紙2枚（${data.pageIndex + 1}枚目を編集中）` : '用紙1枚';
                 const elements = document.createElement('span');
                 elements.textContent = `配置した要素 ${count}点`;
                 $('draftInfo').replaceChildren(sheets, elements);
@@ -1974,7 +1995,7 @@ function init() {
     $('backupDraft').onclick = () => {
         try {
             // Keep the original bytes available even when an image cannot be decoded.
-            download(new Blob([pendingDraft], { type: 'application/json' }), 'eposter', $('draftName').textContent);
+            download(new Blob([pendingDraft], { type: 'application/json' }), draftExtension, $('draftName').textContent);
             $('draftStatus').textContent = 'ダウンロードを開始しました。保存先を確認してください。';
         } catch {
             $('draftStatus').textContent = 'ダウンロードできません。空き容量と設定を確認してください。';

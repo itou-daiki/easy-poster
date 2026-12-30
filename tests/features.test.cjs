@@ -297,6 +297,8 @@ for (const format of ['pptx','canva']) test(format + ' は2枚を順に出力し
     if (format === 'pptx') {
         assert.match(first,/<a:tbl>/);
         assert.match(chart,/<c:barChart>/);
+        assert.match(chart,/<c:dLbls><c:numFmt formatCode="General"/);
+        assert.match(chart,/<c:valAx>[\s\S]*?<c:max val="[\d.]+".*?<c:min val="0"/s);
     } else {
         assert.doesNotMatch(second,/<c:chart|<p:pic>/);
         assert.match(second,/<a:t>日なた<\/a:t>/);

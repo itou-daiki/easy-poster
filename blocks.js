@@ -437,9 +437,12 @@ function syncType(){
 }
 const sizedRatio = project=>Math.min(project.canvas.width,project.canvas.height)/1191;
 function sheets() {
+    if(model.deck) return deckPages(model);
     return !model.peer?[model]:model.pageIndex ? [model.peer,model] : [model,model.peer];
 }
 function onSheet(project, index) {
+    if (project.deck && index!=null && index!==project.pageIndex && index>=0 && index<=project.deck.length)
+        return assembleDeck(deckPages(project),index,project.metadata);
     if (!project.peer || index == null || project.pageIndex === index) return project;
     const {peer, pageIndex, ...page} = project;
     return {...snapshot(peer), metadata:{...page.metadata}, pageIndex:index, peer:page};
@@ -447,6 +450,12 @@ function onSheet(project, index) {
 // Editing viewports are local to this session, separate from document data.
 let otherView=null;
 function changeSheet(index) {
+    if(model.deck) {
+        if(index===model.pageIndex || index<0 || index>model.deck.length)return;
+        replaceProject(onSheet(model,index),false);
+        if(!studioMode)scheduleDraft();
+        return;
+    }
     if (!model.peer || model.pageIndex === index) return;
     // Navigation updates the recovery copy, never the sheet recorded for redo.
     const previous=preview?null:viewPosition();
@@ -458,6 +467,7 @@ function changeSheet(index) {
     scheduleDraft();
 }
 function sharedEdit(change) {
+    if(model.deck) model.deck=model.deck.map(snapshot);
     if(model.peer) model.peer=snapshot(model.peer);
     sheets().forEach(change);
 }

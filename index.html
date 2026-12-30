@@ -3,9 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>easyPoster | 研究ポスター作成</title>
+    <title>easyPresent | 研究ポスター・スライド作成</title>
     <link rel="icon" href="dit-lab.png">
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="slides.css">
     <style id="printSize"></style>
     <script defer src="project.js"></script>
     <script defer src="charts.js"></script>
@@ -15,6 +16,7 @@
     <script defer src="review.js"></script>
     <script defer src="presentation.js"></script>
     <script defer src="workbench.js"></script>
+    <script defer src="slides.js"></script>
     <script defer src="script.js"></script>
     <script defer src="vendor/html2canvas-1.4.1.min.js"></script>
     <script defer src="vendor/jspdf-2.5.1.umd.min.js"></script>
@@ -23,13 +25,14 @@
 <body>
     <div class="app-container">
         <header class="header-content">
-            <div class="brand"><h1>easyPoster</h1><p class="credit">Created by Dit-Lab,(Daiki ITO)</p></div>
+            <div class="brand"><h1>easyPresent</h1><p class="credit">Created by Dit-Lab,(Daiki ITO)</p></div>
             <div class="file-status">
                 <input id="projectTitle" aria-label="作品名" maxlength="100" value="無題のポスター">
                 <span id="saveStatus" role="status"></span>
             </div>
             <nav class="header-actions" aria-label="作品">
-                <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">ひな形</button>
+                <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">ポスター<span class="wide-label">のひな形</span></button>
+                <button id="slidesBtn" aria-haspopup="dialog" aria-controls="slidesDialog">スライド</button>
                 <button id="importBtn">開く</button>
                 <button id="saveProjectBtn" title="再編集用の作品ファイルを保存">作品を保存</button>
                 <button id="previewBtn" aria-pressed="false">プレビュー</button>
@@ -72,7 +75,14 @@
                     </div>
                 </div>
             </aside>
-            <section class="workspace" aria-label="ポスター">
+            <section class="workspace" aria-label="ポスター・スライド">
+                <div id="slideBar" hidden>
+                    <button id="slidePrev" aria-label="前のスライド">‹</button>
+                    <button id="showSlides" title="全スライドを表示" aria-haspopup="dialog"><strong id="slideCount"></strong> <span id="slideName"></span> ▾</button>
+                    <button id="slideNext" aria-label="次のスライド">›</button>
+                    <button id="addSlide">＋ 追加</button>
+                    <button id="playSlides" class="btn-primary">▶ 発表</button>
+                </div>
                 <div class="canvas-tools">
                     <div id="pageNav" role="group" aria-label="編集する用紙" hidden>
                         <button id="sheet1" aria-keyshortcuts="Alt+PageUp">1枚目</button><button id="sheet2" aria-keyshortcuts="Alt+PageDown">2枚目</button>
@@ -105,6 +115,20 @@
                     <button data-view="layers" aria-pressed="false">要素一覧</button>
                 </nav>
                 <div id="paperPanel">
+                    <section id="slideTools" hidden>
+                        <h2>このスライド</h2>
+                        <div class="pair">
+                            <button id="moveSlideBack">前に移動</button>
+                            <button id="moveSlideForward">後ろに移動</button>
+                            <button id="copySlide">複製</button>
+                            <button id="removeSlide">削除</button>
+                        </div>
+                        <label for="slideNotes">発表メモ</label>
+                        <textarea id="slideNotes" rows="3" maxlength="6000" placeholder="話す順番や、口頭で補うこと"></textarea>
+                        <p class="howto">共同編集者と作品ファイルに残ります。発表画面・閲覧リンク・配布資料には出ません。</p>
+                        <button id="deckDesign">全体のデザインを変更</button>
+                    </section>
+                    <div id="posterTools">
                     <div id="startPanel">
                         <button type="button" id="startTitle" class="howto btn-primary">研究タイトルを入力</button>
                         <p class="howto" id="startHint" hidden></p>
@@ -142,6 +166,7 @@
                             <input type="radio" name="orientation" id="orientationLandscape" value="landscape"><label for="orientationLandscape">横向き</label>
                         </div>
                     </fieldset>
+                    </div>
                     <label class="swatch">背景色<input type="color" id="bgColor"></label>
                     <details>
                         <summary>段組を組み直す</summary>
@@ -244,8 +269,8 @@
         <h2 id="studioGuideTitle">Inquiry Studioで共同編集</h2>
         <p>この画面の作品は自動で送信されません。共同編集する作品だけを移せます。</p>
         <ol>
-            <li>作品を .eposter 形式で保存します。</li>
-            <li>Inquiry Studioの探究ノートで「ポスター・論文」を開き、easyPosterを新規作成します。</li>
+            <li>ポスターは .eposter、スライドは .epresent で保存します。</li>
+            <li>Inquiry Studioの探究ノートで「ポスター・論文・スライド」を開き、easyPresentで新規作成します。</li>
             <li>「開く」から作品を読み込み、「共有」で閲覧用または編集用のリンクを発行します。</li>
         </ol>
         <button id="downloadForStudio" class="btn-primary">作品を保存（.eposter）</button>
@@ -270,6 +295,41 @@
             <button>キャンセル</button>
             <button type="button" id="dataApply" class="btn-primary">反映する</button>
         </form>
+    </dialog>
+    <dialog id="slidesDialog" aria-labelledby="deckHeading">
+        <h2 id="deckHeading">研究発表スライドを作る</h2>
+        <div class="course-grid" id="deckCourses"></div>
+        <div class="deck-setup">
+            <div>
+                <label for="deckTitle">発表タイトル</label>
+                <input id="deckTitle" maxlength="100" placeholder="後から入力できます">
+                <label class="from-poster"><input type="checkbox" id="usePoster"> 今のポスターから本文と図表を取り込む</label>
+                <fieldset><legend>デザイン</legend><div id="deckThemes"></div></fieldset>
+            </div>
+            <div class="deck-example"><div id="deckCover"></div><p id="deckOrder"></p></div>
+        </div>
+        <p class="howto" id="deckHelp">16:9の横長です。作成後に追加や並べ替えができます。</p>
+        <form method="dialog" class="modal-actions">
+            <button type="button" id="slideSample" title="紙飛行機の実験・架空データ">作例を試す</button>
+            <button>戻る</button>
+            <button type="button" id="createSlides" class="btn-primary">スライドを作成</button>
+        </form>
+    </dialog>
+    <dialog id="sortSlides" aria-labelledby="sortTitle">
+        <h2 id="sortTitle">スライド一覧</h2>
+        <div id="slideThumbs"></div>
+        <form method="dialog" class="modal-actions"><button>閉じる</button></form>
+    </dialog>
+    <dialog id="talkDialog" aria-label="スライド発表">
+        <div id="talkStage"><div id="talkCanvas" class="canvas"></div></div>
+        <div class="talk-tools">
+            <button id="talkPrev" aria-label="前へ">‹</button>
+            <output id="talkCount"></output>
+            <button id="talkNext" aria-label="次へ">›</button>
+            <time id="talkTime">00:00</time>
+            <button id="talkFull">全画面</button>
+            <button id="talkEnd">終了</button>
+        </div>
     </dialog>
     <dialog id="newDialog" aria-labelledby="templateHeading" aria-describedby="templateHelp">
         <h2 id="templateHeading">新しいポスターのひな形</h2>
@@ -359,7 +419,7 @@
         </label>
         </div>
         <p id="exportSize" aria-live="polite"></p>
-        <p>再編集用の .eposter は「作品を保存」から。</p>
+        <p>再編集用の <span id="workExtension">.eposter</span> は「作品を保存」から。</p>
         <div class="modal-actions">
             <button id="cancelExport">戻る</button>
             <button class="btn-primary" id="confirmExport">ダウンロード</button>
@@ -367,7 +427,7 @@
     </dialog>
     <div id="printSheets" aria-hidden="true"></div>
     <input type="file" id="imageUpload" aria-label="画像ファイル" accept="image/*" hidden>
-    <input type="file" id="projectImport" aria-label="作品ファイル" accept=".eposter" hidden>
+    <input type="file" id="projectImport" aria-label="作品ファイル" accept=".eposter,.epresent" hidden>
     <div id="notification" role="status" hidden></div>
 </body>
 </html>

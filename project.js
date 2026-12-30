@@ -16,6 +16,7 @@ const posterDesigns = {
 };
 
 function applyDesign(page,key) {
+    if(page.slideId) return styleSlide(page,key);
     const design=posterDesigns[key];
     page.canvas.background=design.paper;
     Object.assign(page.settings.layout,{design:key,rounded:!!design.rounded});
@@ -80,7 +81,7 @@ const legacyTemplates = new Set(['main','pre','plan','academic','z','n','n2','n2
 
 function emptyPoster() {
     return {
-        version:'2.0.0', metadata:{title:'無題のポスター',tool:'easyPoster'},
+        version:'2.0.0', metadata:{title:'無題のポスター',tool:'easyPresent'},
         canvas:{width:papers.a0[0],height:papers.a0[1],background:'#ffffff'}, layers:[],
         settings:{
             template:'blank', size:'a0', layerCounter:0,
@@ -325,6 +326,10 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
                 if (typeof item[key] === 'string') layer[key] = item[key];
             }
         }
+        if(data.slideId && ['cover','author','heading','body','tag','rule','number','panel','accent','summary'].includes(item.slideRole)) {
+            layer.slideRole=item.slideRole;
+            if (typeof item.prompt==='string') layer.prompt=item.prompt.slice(0,100);
+        }
         if (item.type === 'shape') {
             if (!['rect','ellipse','line','arrow','triangle'].includes(item.shape)) fail();
             layer.shape = item.shape;
@@ -366,10 +371,30 @@ function parsePoster(data, onePage = false, repairs = {overlap:false}) {
         result.layers.push({...layer,id:item.id});
         result.settings.layerCounter=Math.max(result.settings.layerCounter,number);
     }
+    if (data.slideId !== undefined || data.deck !== undefined || data.slideNotes !== undefined) {
+        if(data.peer || width!==960 || height!==540 || typeof data.slideId!=='string'
+            || !/^[a-f0-9]{32}$/.test(data.slideId) || (data.slideNotes!==undefined &&
+                (typeof data.slideNotes!=='string'||data.slideNotes.length>6000))) fail();
+        result.slideId=data.slideId;
+        result.slideNotes=data.slideNotes||'';
+        if(onePage) {
+            if(data.deck!==undefined || data.pageIndex!==undefined)fail();
+        } else {
+            if(!Array.isArray(data.deck)||data.deck.length>=40||!Number.isInteger(data.pageIndex)
+                || data.pageIndex<0 || data.pageIndex>data.deck.length) fail();
+            const ids=new Set([data.slideId]);
+            result.deck=data.deck.map(page=>{
+                if(!page?.slideId || ids.has(page.slideId))fail();
+                ids.add(page.slideId);
+                return parsePoster(page,true,repairs);
+            });
+            result.pageIndex=data.pageIndex;
+        }
+    }
     if (data.peer) {
         if (onePage || ![0,1].includes(data.pageIndex)) fail();
         const peer=parsePoster(data.peer,true,repairs);
-        if (peer.settings.size!=='a0'||result.settings.size!=='a0'||width!==peer.canvas.width||height!==peer.canvas.height) fail();
+        if (peer.slideId||peer.settings.size!=='a0'||result.settings.size!=='a0'||width!==peer.canvas.width||height!==peer.canvas.height) fail();
         result.peer=peer;
         result.pageIndex=data.pageIndex;
     }

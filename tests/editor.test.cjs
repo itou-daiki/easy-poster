@@ -516,7 +516,7 @@ test('新規作成は用途別の5種類を提示し、白紙は独立して作�
         const p = await open(t, width);
         assert.match(await p.locator('.howto:visible').innerText(), /研究タイトル/);
         const trigger = p.locator('#newBtn');
-        assert.match(await trigger.innerText(), /ひな形/);
+        assert.match(await trigger.innerText(), /ポスター/);
         await trigger.click();
         const buttons=p.locator('#newChoices button[data-template]');
         assert.equal(await buttons.count(),5);
