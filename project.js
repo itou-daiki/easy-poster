@@ -1,3 +1,5 @@
+const presentationToolName = 'easyPresentation';
+
 // Paper coordinates use one unit per point, as in the original .eposter files.
 const papers = {
     a0: [2384, 3370], a2: [1191, 1684], a3: [842, 1191], a4: [595, 842],
@@ -81,7 +83,7 @@ const legacyTemplates = new Set(['main','pre','plan','academic','z','n','n2','n2
 
 function emptyPoster() {
     return {
-        version:'2.0.0', metadata:{title:'無題のポスター',tool:'easyPresent'},
+        version:'2.0.0', metadata:{title:'無題のポスター',tool:presentationToolName},
         canvas:{width:papers.a0[0],height:papers.a0[1],background:'#ffffff'}, layers:[],
         settings:{
             template:'blank', size:'a0', layerCounter:0,

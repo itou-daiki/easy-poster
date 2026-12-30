@@ -1,8 +1,8 @@
-# easyPresent
+# easyPresentation
 
-[研究ポスター・スライドを作る](https://itou-daiki.github.io/easy-present/)　｜　[Inquiry Studioで共同編集](https://inquiry-studio.dit-lab.jp/)
+[研究ポスター・スライドを作る](https://itou-daiki.github.io/easyPresentation/)　｜　[Inquiry Studioで共同編集](https://inquiry-studio.dit-lab.jp/)
 
-旧 easyPoster で保存したポスターも「開く」から編集できます。ブラウザー内で動作し、ビルドは不要です。
+旧版で保存したポスター（.eposter）とスライド（.epresent）も「開く」から編集できます。ブラウザー内で動作し、ビルドは不要です。
 
 ## 研究発表スライドを作る
 

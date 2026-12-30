@@ -10,7 +10,7 @@ async function editablePresentation(format) {
     deck.defineLayout({name:'Poster', width:w/25.4, height:h/25.4});
     deck.layout = 'Poster';
     deck.title = model.metadata.title;
-    deck.author = 'easyPresent';
+    deck.author = presentationToolName;
     const host = $('printSheets');
     try {
         buildPrintedPages();

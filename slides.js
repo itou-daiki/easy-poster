@@ -199,7 +199,7 @@ function makeDeck(course,design,groups=[],title='') {
             pages.push(slideFrame(design,plan.name,label,chunks[i]||'',prompt,media[i],false,highlight));
         }
     }
-    return assembleDeck(pages,0,{title:(name || '無題のスライド').slice(0,100),tool:'easyPresent'});
+    return assembleDeck(pages,0,{title:(name || '無題のスライド').slice(0,100),tool:presentationToolName});
 }
 function fromPoster() {
     const items=[];

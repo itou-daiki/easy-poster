@@ -26,6 +26,28 @@ async function file(p,selector) {
     return d.path();
 }
 
+test('ポスターとスライドでアプリ名が揃い、旧作品を新しい作成元で保存できる',async t=>{
+    const p=await start(t,320);
+    assert.match(await p.title(),/^easyPresentation \|/);
+    assert.equal(await p.innerText('.brand h1'),'easyPresentation');
+    for(const width of [1280,1101,821,390,320]) {
+        await p.setViewportSize({width,height:846});
+        assert.ok(await p.locator('#projectTitle').evaluate(el=>el.clientWidth>=70),String(width));
+        assert.ok(await p.locator('.file-status').evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width));
+    }
+    await p.setInputFiles('#projectImport','docs/example.eposter');
+    await p.waitForSelector('.chart svg');
+    const poster=JSON.parse(await readFile(await file(p,'#saveProjectBtn'),'utf8'));
+    assert.equal(poster.metadata.tool,'easyPresentation');
+    await p.click('#slidesBtn');
+    p.once('dialog',d=>d.accept());
+    await p.click('#createSlides');
+    const deck=JSON.parse(await readFile(await file(p,'#saveProjectBtn'),'utf8'));
+    assert.ok(deck.deck.length);
+    assert.ok([deck,...deck.deck].every(page=>page.metadata.tool==='easyPresentation'));
+    assert.ok(await p.locator('.header-content').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+});
+
 test('スライドの並べ替え・複製・削除と取り消し、ファイルの往復と台本を確認',async t=>{
     const p=await start(t);
     await create(p);
@@ -90,6 +112,8 @@ test('スマホから発表、キー送り、終了と全枚の編集用出力',
         }else{
             const list=execFileSync('unzip',['-Z1',path],{encoding:'utf8'});
             assert.equal(list.match(/^ppt\/slides\/slide\d+\.xml$/gm).length,total);
+            const core=execFileSync('unzip',['-p',path,'docProps/core.xml'],{encoding:'utf8'});
+            assert.match(core,/<dc:creator>easyPresentation<\/dc:creator>/);
         }
     }
 });

@@ -17,7 +17,7 @@
 
 ## 追記と差し替えを続けた場合
 
-2026年12月30日、[変更前の版](https://github.com/itou-daiki/easy-poster/commit/a7d4fbf200622ef28ea4854f273effdcb9fbcbdf)で「詳細な研究報告」を選び、架空の容器の水温調査で確認した。保存後にタブを再読込し、別のブラウザ環境でも作品を開いて引用ページを修正する。
+2026年12月30日、[変更前の版](https://github.com/itou-daiki/easyPresentation/commit/a7d4fbf200622ef28ea4854f273effdcb9fbcbdf)で「詳細な研究報告」を選び、架空の容器の水温調査で確認した。保存後にタブを再読込し、別のブラウザ環境でも作品を開いて引用ページを修正する。
 
 | 操作 | 変更前に再現した障害 | 再確認すること |
 |---|---|---|
@@ -29,7 +29,7 @@
 
 ## 架空データによる確認結果
 
-2026年12月29日〜30日に、[変更前の版](https://github.com/itou-daiki/easy-poster/commit/e3443b1a2bb16169236442f991e07c8d4f4f0fac)と変更後の版を比較した。
+2026年12月29日〜30日に、[変更前の版](https://github.com/itou-daiki/easyPresentation/commit/e3443b1a2bb16169236442f991e07c8d4f4f0fac)と変更後の版を比較した。
 
 | 操作 | 変更前 | 変更後 |
 |---|---|---|
@@ -43,7 +43,7 @@ Playwright 1.57.0のChromiumとWebKitで幅1280 px、390 pxを操作し、Chromi
 
 ## 2枚目の表を拡張して別のブラウザで開く
 
-2026年12月30日、[前回版](https://github.com/itou-daiki/easy-poster/commit/e319fa82c274e0cd99084e2ee7bde7215284603c)と今回の変更を、架空の紙橋の荷重試験で比較した。課題研究最終のA0縦2枚・2段で、1枚目に「結果は2枚目の表2に示す」と書いた。2枚目の表をデータ10行・3列から18行・4列に拡張し、表全体を内容に合わせた。見出しを2行にし、上下8 mm・左右10 mmに変更した。保存ファイルを新しいブラウザ環境で開き、考察を直して再保存し、さらに別の環境で開いて印刷した。
+2026年12月30日、[前回版](https://github.com/itou-daiki/easyPresentation/commit/e319fa82c274e0cd99084e2ee7bde7215284603c)と今回の変更を、架空の紙橋の荷重試験で比較した。課題研究最終のA0縦2枚・2段で、1枚目に「結果は2枚目の表2に示す」と書いた。2枚目の表をデータ10行・3列から18行・4列に拡張し、表全体を内容に合わせた。見出しを2行にし、上下8 mm・左右10 mmに変更した。保存ファイルを新しいブラウザ環境で開き、考察を直して再保存し、さらに別の環境で開いて印刷した。
 
 | 確認箇所 | 前回版 | 変更後 |
 |---|---|---|
@@ -59,7 +59,7 @@ Playwright 1.57.0のChromiumとWebKitで幅1280 px、390 pxを操作し、Chromi
 
 2026年12月29日閲覧。公開された設計と挙動を比較し、コードや素材は転用していない。
 
-| 資料 | 参考になる仕組み | easyPosterでの判断 |
+| 資料 | 参考になる仕組み | 本アプリでの判断 |
 |---|---|---|
 | [Scribus の文書検査](https://github.com/scribusproject/scribus/blob/master/scribus/documentchecker.cpp) | 文字枠からあふれた内容を、印刷前に対象ごとのエラーとして記録する。 | 印刷用の紙面を両方組み立て、枠と内容を比較する。授業で判断しづらい印刷業者向けのプロファイル設定は加えない。 |
 | [Adobe InDesign のプリフライト](https://helpx.adobe.com/indesign/desktop/print/preflight/view-and-resolve-preflight-errors.html) | 指摘から該当ページの要素に移動し、修正後に解消したかを確認できる。 | 用紙番号、項目名、問題を一つのボタンにし、該当欄にフォーカスする。常設の検査パネルはスマホで紙面を狭めるため設けない。 |
@@ -70,7 +70,7 @@ Playwright 1.57.0のChromiumとWebKitで幅1280 px、390 pxを操作し、Chromi
 
 2026年12月30日の追加調査
 
-| 資料 | 参考になる仕組み | easyPosterでの判断 |
+| 資料 | 参考になる仕組み | 本アプリでの判断 |
 |---|---|---|
 | [Excelの行高と列幅の自動調整](https://support.microsoft.com/en-us/office/change-the-column-width-and-row-height-72f5e3cc-994d-43e8-ae58-9774a0905f46) | セルの内容に応じて行高や列幅を調整する。 | 既存の調整ボタンで折り返し後の高さを測る。紙面の幅は保ち、図表番号と次の項目まで含めて収まる場合に確定する。 |
 | [ExcelJSの行内のセル移動](https://github.com/exceljs/exceljs/blob/master/lib/doc/row.js) | 列を挿入するときに既存の値と書式を一緒に移動する。 | 文字列の一括貼り付けでも、対応を確認できる既存のセルの書式を保つ。表計算ファイルの読込や新たな保存形式は導入しない。 |
