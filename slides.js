@@ -263,6 +263,7 @@ function syncSlides() {
     $('slideBar').hidden=$('slideTools').hidden=!active;
     $('posterTools').hidden=active;
     $('workExtension').textContent=active?'.epresent':'.eposter';
+    $('saveStatus').dataset.extension=$('workExtension').textContent;
     $('downloadForStudio').textContent='作品を保存（'+$('workExtension').textContent+'）';
     document.querySelector('.inspector-tabs [data-view="paper"]').textContent=active?'スライド':'用紙';
     if(!active)return;

@@ -2,11 +2,13 @@
 <html lang="ja">
 <head>
     <meta charset="utf-8">
+    <script src="dit-theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>easyPresentation | 研究ポスター・スライド作成</title>
     <link rel="icon" href="dit-lab.png">
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="slides.css">
+    <link rel="stylesheet" href="dit-chrome.css">
     <style id="printSize"></style>
     <script defer src="project.js"></script>
     <script defer src="charts.js"></script>
@@ -25,7 +27,11 @@
 <body>
     <div class="app-container">
         <header class="header-content">
-            <div class="brand"><h1>easyPresentation</h1><p class="credit">Created by Dit-Lab,(Daiki ITO)</p></div>
+            <a data-dit-logo href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.svg" alt="Dit-Lab."></a>
+            <div class="brand">
+                <h1>easyPresentation</h1>
+                <a data-dit-credit="header" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">Created by Dit-Lab,(Daiki ITO)</a>
+            </div>
             <div class="file-status">
                 <input id="projectTitle" aria-label="作品名" maxlength="100" value="無題のポスター">
                 <span id="saveStatus" role="status"></span>
@@ -38,7 +44,7 @@
                 <button id="previewBtn" aria-pressed="false">プレビュー</button>
                 <button id="exportBtn" class="btn-primary">出力・印刷</button>
             </nav>
-            <a class="dit-link" href="https://dit-lab.jp/" target="_blank" rel="noopener noreferrer"><img src="dit-lab.png" alt="DIT-Lab"></a>
+            <button type="button" data-dit-theme-toggle aria-label="ダークモード" aria-pressed="false"></button>
         </header>
         <div id="draft" role="dialog" aria-modal="true" aria-labelledby="draftName" aria-describedby="draftInfo" hidden>
             <p class="draft-label">このタブに一時保存した作品</p>
@@ -264,14 +270,15 @@
                 <div id="mobileLayers" hidden></div>
             </aside>
         </main>
+        <footer><a data-dit-credit="footer" href="https://dit-lab.jp/profile/" target="_blank" rel="noopener noreferrer">Created by Dit-Lab,(Daiki ITO)</a></footer>
     </div>
     <dialog id="studioGuide" aria-labelledby="studioGuideTitle">
         <h2 id="studioGuideTitle">Inquiry Studioで共同編集</h2>
         <p>この画面の作品は自動で送信されません。共同編集する作品だけを移せます。</p>
         <ol>
             <li>ポスターは .eposter、スライドは .epresent で保存します。</li>
-            <li>Inquiry Studioの探究ノートで「ポスター・論文・スライド」を開き、easyPresentationで新規作成します。</li>
-            <li>「開く」から作品を読み込み、「共有」で閲覧用または編集用のリンクを発行します。</li>
+            <li>Inquiry Studioの探究ノートで「ポスター・論文・スライド」（スマホでは「発表原稿」）を開きます。</li>
+            <li>easyPresentationの「作品ファイルを取り込む」で新しい作品として保存します。共同編集するときは「共有」から編集リンクを発行します。</li>
         </ol>
         <button id="downloadForStudio" class="btn-primary">作品を保存（.eposter）</button>
         <a href="https://inquiry-studio.dit-lab.jp/" target="_blank" rel="noopener noreferrer">Inquiry Studioを開く ↗</a>

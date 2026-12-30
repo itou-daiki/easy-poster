@@ -150,19 +150,25 @@ function saveProject() {
     }
 }
 
+// Validate every page before replacing a local project or creating a Studio copy.
+async function readProject(data, repairs) {
+    const next = parsePoster(data, false, repairs);
+    for (const layer of sheets(next).flatMap(page => page.layers)) {
+        if (layer.type === 'image' && layer.src) {
+            const img = new Image();
+            img.src = layer.src;
+            await img.decode();
+        }
+    }
+    return next;
+}
+
 async function openProject(data, recovery = false) {
     const generation = openGeneration;
     const before = projectHistory[historyIndex];
     try {
         const repairs = {overlap:false};
-        const next = parsePoster(data, false, repairs);
-        for (const layer of [...next.layers,...(next.peer?.layers||[]),...(next.deck||[]).flatMap(s=>s.layers)]) {
-            if (layer.type === 'image' && layer.src) {
-                const img = new Image();
-                img.src = layer.src;
-                await img.decode();
-            }
-        }
+        const next = await readProject(data, repairs);
         if (generation !== openGeneration || before !== projectHistory[historyIndex]) {
             notify('編集中のため読み込みを中止しました。もう一度開いてください。');
             return;

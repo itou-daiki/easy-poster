@@ -150,3 +150,33 @@ test('10枚の作例は表・グラフが切れず、発表用メモを表示し
     assert.match(converted[0],/物理実験班/);
     assert.deepEqual(converted.slice(1).sort(),['図1','図2','図3','表1']);
 });
+
+test('明暗の選択は端末に残り、作品と印刷には入らない', async t=>{
+    const p=await start(t);
+    await p.emulateMedia({colorScheme:'dark'});
+    const theme=p.getByRole('button',{name:'ダークモード',exact:true});
+    assert.equal(await theme.count(),1);
+    assert.deepEqual(await p.locator('[data-dit-credit]').evaluateAll(links=>
+        links.map(a=>[a.dataset.ditCredit,a.innerText,a.href])),['header','footer'].map(place=>
+        [place,'Created by Dit-Lab,(Daiki ITO)','https://dit-lab.jp/profile/']));
+    await p.waitForSelector('html[data-theme=dark]');
+    const pageState=()=>p.evaluate(()=>[JSON.stringify(model),getComputedStyle(paper).backgroundColor,
+        getComputedStyle(paper).colorScheme,historyIndex]);
+    const before=await pageState();
+    await theme.press('Space');
+    assert.equal(await theme.getAttribute('aria-pressed'),'false');
+    assert.deepEqual(await pageState(),before);
+    await p.reload();
+    assert.equal(await p.locator('html').getAttribute('data-theme'),'light');
+    for (const width of [1280,1101,961,821,501,390,320]) {
+        await p.setViewportSize({width,height:844});
+        const [logo,toggle]=await Promise.all([p.locator('header [data-dit-logo]').boundingBox(),theme.boundingBox()]);
+        assert.ok(logo.x<34 && width-toggle.x-toggle.width<34 && toggle.width===44 && toggle.height===44 &&
+            Math.abs(logo.y-toggle.y)<2,String(width));
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),String(width));
+    }
+    await theme.press('Enter');
+    assert.equal(await theme.getAttribute('aria-pressed'),'true');
+    await p.emulateMedia({media:'print'});
+    assert.equal(await p.locator('[data-dit-logo]:visible,[data-dit-credit]:visible,[data-dit-theme-toggle]:visible').count(),0);
+});

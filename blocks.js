@@ -436,9 +436,10 @@ function syncType(){
     for(let i=0;i<2;i++) $('sheet'+(i+1)).setAttribute('aria-pressed',String(model.pageIndex===i));
 }
 const sizedRatio = project=>Math.min(project.canvas.width,project.canvas.height)/1191;
-function sheets() {
-    if(model.deck) return deckPages(model);
-    return !model.peer?[model]:model.pageIndex ? [model.peer,model] : [model,model.peer];
+function sheets(project = model) {
+    if(project.deck) return deckPages(project);
+    if(!project.peer) return [project];
+    return project.pageIndex ? [project.peer, project] : [project, project.peer];
 }
 function onSheet(project, index) {
     if (project.deck && index!=null && index!==project.pageIndex && index>=0 && index<=project.deck.length)
