@@ -14,6 +14,7 @@
     <script defer src="editing.js"></script>
     <script defer src="review.js"></script>
     <script defer src="presentation.js"></script>
+    <script defer src="workbench.js"></script>
     <script defer src="script.js"></script>
     <script defer src="vendor/html2canvas-1.4.1.min.js"></script>
     <script defer src="vendor/jspdf-2.5.1.umd.min.js"></script>
@@ -28,8 +29,7 @@
                 <span id="saveStatus" role="status"></span>
             </div>
             <nav class="header-actions" aria-label="作品">
-                <button id="consultBtn">ChatGPTに相談</button>
-                <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">新規・ひな形</button>
+                <button id="newBtn" aria-haspopup="dialog" aria-controls="newDialog">ひな形</button>
                 <button id="importBtn">開く</button>
                 <button id="saveProjectBtn" title="再編集用の作品ファイルを保存">作品を保存</button>
                 <button id="previewBtn" aria-pressed="false">プレビュー</button>
@@ -67,22 +67,23 @@
             <section class="workspace" aria-label="ポスター">
                 <div class="canvas-tools">
                     <div id="pageNav" role="group" aria-label="編集する用紙" hidden>
-                        <button id="sheet1">1枚目</button><button id="sheet2">2枚目</button>
+                        <button id="sheet1" aria-keyshortcuts="Alt+PageUp">1枚目</button><button id="sheet2" aria-keyshortcuts="Alt+PageDown">2枚目</button>
                     </div>
                     <button id="undoBtn" title="元に戻す">戻す</button>
                     <button id="redoBtn">やり直す</button>
                     <button id="zoomOutBtn" aria-label="縮小">−</button>
                     <output id="zoomValue"></output>
                     <button id="zoomInBtn" aria-label="拡大">＋</button>
-                    <button id="fitToScreenBtn">全体表示</button>
+                    <button id="fitWidthBtn" title="紙面の幅に合わせる">幅</button>
+                    <button id="fitToScreenBtn" title="用紙全体を表示">全体</button>
                     <button id="focusBtn" title="両側のパネルを隠す">広く使う</button>
                 </div>
-                <div class="canvas-wrapper">
+                <div class="canvas-wrapper" tabindex="0" aria-label="紙面">
                     <div class="canvas-scale"><div class="canvas" id="posterCanvas"></div></div>
                 </div>
                 <div class="status-row">
                     <span id="paperInfo"></span>
-                    <button id="overflowWarning" hidden></button>
+                    <button id="overflowWarning" hidden aria-live="polite"></button>
                     <button id="panBtn" aria-pressed="false" hidden>紙面を移動</button>
                     <span id="actionHint">文字をダブルクリックで編集</span>
                 </div>
@@ -90,22 +91,22 @@
             <aside class="inspector">
                 <nav class="inspector-tabs" aria-label="設定">
                     <button data-view="paper" aria-pressed="true">用紙</button>
-                    <button data-view="bulk" aria-pressed="false">一括設定</button>
+                    <button data-view="bulk" id="jumpBulk" aria-pressed="false">一括設定</button>
                     <button data-view="edit" aria-pressed="false">編集</button>
                     <button data-view="layers" aria-pressed="false">要素一覧</button>
                 </nav>
                 <div id="paperPanel">
-                    <h2>レイアウト</h2>
-                    <button type="button" id="jumpBulk">デザイン・書体・間隔を一括設定</button>
-                    <button type="button" id="preflightBtn" aria-haspopup="dialog">発表前チェック</button>
-                    <button type="button" id="studioGuideBtn" aria-haspopup="dialog" aria-controls="studioGuide">Inquiry Studioで共同編集</button>
-                    <p class="howto" id="startHint" hidden></p>
+                    <div id="startPanel">
+                        <button type="button" id="startTitle" class="howto btn-primary">研究タイトルを入力</button>
+                        <p class="howto" id="startHint" hidden></p>
+                        <button type="button" id="sampleBtn">
+                            <span>作例を試す<small>紙飛行機の実験　A0・2枚</small></span>
+                        </button>
+                    </div>
+                    <h2>ひな形</h2>
                     <div class="template-slot">
-                        <p>ひな形　<strong id="templateName"></strong></p>
-                        <div class="pair">
-                            <button id="browseTemplates" aria-controls="newDialog" aria-haspopup="dialog">ひな形を選ぶ</button>
-                            <button id="newBlank">白紙から作成</button>
-                        </div>
+                        <button id="browseTemplates" aria-controls="newDialog" aria-haspopup="dialog"><strong id="templateName"></strong></button>
+                        <button id="newBlank">白紙から作成</button>
                     </div>
                     <h2>用紙設定</h2>
                     <label for="posterSize">サイズ</label>
@@ -156,9 +157,17 @@
                         <label for="snapDistance">吸着距離 <span id="snapDistanceValue"></span> px</label>
                         <input type="range" id="snapDistance" min="1" max="30">
                     </details>
+                    <div class="support-tools">
+                        <button type="button" id="preflightBtn" aria-haspopup="dialog">発表前チェック</button>
+                        <button id="consultBtn">ChatGPTに相談</button>
+                        <button type="button" id="studioGuideBtn" aria-haspopup="dialog" aria-controls="studioGuide">Inquiry Studioで共同編集</button>
+                    </div>
                 </div>
                 <div id="bulkPanel" hidden>
-                    <h2>ポスターのデザイン</h2>
+                    <div class="bulk-start">
+                        <h2>デザイン</h2>
+                        <button id="jumpSpacing">余白・間隔</button>
+                    </div>
                     <div id="designChoices" role="group" aria-label="ポスターのデザイン"></div>
                     <p class="howto">内容と配置を保ち、用紙・見出し・本文の色と見出しの形を変更します。</p>
                     <h2>書式セット</h2>
@@ -188,7 +197,7 @@
                         <input type="radio" id="rounded" name="corner" value="round"><label for="rounded">角丸</label>
                         <input type="radio" id="square" name="corner" value="square"><label for="square">四角</label>
                     </div></fieldset>
-                    <h2>外側の余白</h2>
+                    <h2 id="spacingTitle" tabindex="-1">外側の余白</h2>
                     <label>上下左右（mm）<input type="number" id="paperMargin" min="0" max="120" step="1" placeholder="元の配置"></label>
                     <h2>項目ブロックの間隔</h2>
                     <p class="howto">外側の余白を保ちます。上下だけ指定すると、横幅はそのままです。</p>
@@ -208,7 +217,7 @@
                 </div>
                 <div id="propertiesPanel" hidden>
                     <div id="selectionTools" hidden>
-                        <p>選択した文字の書式</p>
+                        <p id="selectionKind">選択した文字の書式</p>
                         <div><input type="color" id="rangeColor" aria-label="選択した文字の色">
                             <input type="number" id="rangeSize" aria-label="選択した文字のサイズ" min="6" max="300">
                             <button id="rangeBold" aria-label="太字"><b>B</b></button>
@@ -239,6 +248,7 @@
         <p id="templateHelp">見出しや配色は後から変更できます。</p>
         <div id="newChoices"></div>
         <form method="dialog" class="modal-actions">
+            <button type="button" id="openExample">作例を試す</button>
             <button type="button" id="startBlank">白紙から作成</button>
             <button>キャンセル</button>
         </form>

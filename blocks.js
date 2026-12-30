@@ -444,10 +444,17 @@ function onSheet(project, index) {
     const {peer, pageIndex, ...page} = project;
     return {...snapshot(peer), metadata:{...page.metadata}, pageIndex:index, peer:page};
 }
+// Editing viewports are local to this session, separate from document data.
+let otherView=null;
 function changeSheet(index) {
     if (!model.peer || model.pageIndex === index) return;
     // Navigation updates the recovery copy, never the sheet recorded for redo.
+    const previous=preview?null:viewPosition();
     replaceProject(onSheet(model, index), false);
+    if (!preview) {
+        if (otherView) restoreView(otherView);
+        otherView=previous;
+    }
     scheduleDraft();
 }
 function sharedEdit(change) {
@@ -455,7 +462,6 @@ function sharedEdit(change) {
     sheets().forEach(change);
 }
 function bindType() {
-    $('jumpBulk').onclick=()=>showPanel('bulk');
     $('sheet1').onclick=()=>changeSheet(0);
     $('sheet2').onclick=()=>changeSheet(1);
     $('autoSpace').onclick=()=>{

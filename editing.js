@@ -281,6 +281,16 @@ function editText(layer,key,value){
     layer[key]=value;
     clearRange();
 }
+function rangeStatus() {
+    const {key,layer,from,to}=rangeEdit;
+    const names={heading:'見出し',content:'本文',text:'文字',tableData:'表',number:'図表番号',caption:'キャプション'};
+    $('selectionKind').textContent=names[key]+'の部分書式';
+    for (const [prop,id] of [['bold','rangeBold'],['underline','rangeUnderline']]) {
+        const styled=(layer.rich?.[key]||[]).filter(r=>r[prop])
+            .reduce((n,r)=>n+Math.max(0,Math.min(r.to,to)-Math.max(r.from,from)),0);
+        $(id).setAttribute('aria-pressed',styled===0?'false':styled===to-from?'true':'mixed');
+    }
+}
 function captureRange() {
     const input=document.activeElement;
     if(!selected||$('selectionTools').contains(input))return;
@@ -301,6 +311,7 @@ function captureRange() {
     if(!['text','heading','content','tableData','number','caption'].includes(key))return;
     if(from===to) { clearRange();return; }
     rangeEdit={key,from,to,layer:selected};
+    rangeStatus();
     const r=selected.rich?.[key]?.find(a=>a.from<=from&&a.to>from);
     $('rangeSize').value=r?.size||(['number','caption'].includes(key)?model.settings.layout.captionSize||Math.round(17*sizedRatio(model)):key==='heading'?selected.headingSize:selected.fontSize);
     $('rangeColor').value=r?.color||selected[key==='heading'?'headingColor':key==='content'?'contentColor':selected.type==='shape'?'textColor':'color']||'#17202c';
@@ -327,6 +338,7 @@ function styleRange(prop,value){
         else if(Object.keys(run).length>2)ranges.push(run);
     }
     layer.rich={...layer.rich,[key]:ranges};
+    rangeStatus();
     growTable(layer,renderLayer(layer));commit();
 }
 function consultation() {

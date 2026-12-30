@@ -1292,3 +1292,157 @@ test('図の追加後に縦長から横長に差し替え、2枚目からPDFを�
     });
     assert.ok(Math.abs(result[0]-640/240)<.002 && result[1],JSON.stringify(result));
 });
+
+test('紙面の拡大で現在地を保ち、プレビューから選択と倍率を復帰する',async t=>{
+    const p=await open(t);
+    await p.click('#zoomInBtn');
+    await p.click('#zoomInBtn');
+    await p.locator('.canvas-wrapper').evaluate(el=>el.scrollTop=0);
+    await p.click('#zoomInBtn');
+    assert.equal(await p.locator('.canvas-wrapper').evaluate(el=>el.scrollTop),0);
+    await pickLayer(p,'背景と目的');
+    const state=()=>p.evaluate(()=>[selected?.id,zoom,viewport.scrollTop,viewport.scrollLeft,historyIndex]);
+    const before=await state();
+    await p.click('#previewBtn');
+    assert.equal(await p.locator('.edit-handle').count(),0);
+    await p.keyboard.press('Escape');
+    assert.deepEqual(await state(),before);
+    assert.ok(await p.isVisible('#sectionContent'));
+});
+
+test('別紙のグラフ入力エラーを用紙切替後も示し、修正で消す',async t=>{
+    const p=await open(t);
+    await openReport(p);
+    await p.click('#sheet2');await p.click('#addChartBtn');
+    await p.fill('#chartData','長さ,重さ\n短,未測定\n長,16');
+    await p.click('#sheet1');
+    assert.match(await p.innerText('#overflowWarning'),/2枚目/);
+    await p.click('#exportBtn');
+    await p.selectOption('#exportFormat','png');
+    assert.match(await p.innerText('#exportWarning'),/2枚目.*1枚目はダウンロードできます/);
+    assert.ok(await p.isEnabled('#confirmExport'));
+    assert.ok(await p.isDisabled('#printBtn'));
+    await p.selectOption('#exportFormat','pdf');
+    assert.match(await p.innerText('#confirmExport'),/2枚とも/);
+    assert.match(await p.innerText('#exportWarning'),/2枚目.*修正/);
+    assert.doesNotMatch(await p.innerText('#exportWarning'),/ダウンロードできます/);
+    assert.ok(await p.isDisabled('#confirmExport'));
+    await p.click('#cancelExport');
+    await p.click('#overflowWarning');
+    assert.ok(await p.isVisible('#chartData'));
+    await p.fill('#chartData','長さ,重さ\n短,12\n長,16');
+    await p.keyboard.press('Alt+PageUp');
+    assert.equal(await p.getAttribute('#sheet1','aria-pressed'),'true');
+    assert.ok(await p.isHidden('#overflowWarning'));
+    await p.keyboard.press('Alt+PageDown');
+    assert.equal(await p.getAttribute('#sheet2','aria-pressed'),'true');
+});
+
+test('作例の図と表を選べて、保存と復元で2枚の数値を保ち作例に切り替える前にも戻れる',async t=>{
+    const p=await open(t);
+    await p.click('#sampleBtn');
+    assert.equal(await p.locator('#pageNav button').count(),2);
+    assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
+    const data=()=>p.evaluate(()=>sheets().map(page=>page.layers.map(l=>[l.x,l.y,l.width,l.height,l.tableData,l.chartData,l.heading])));
+    const before=await data();
+    await p.click('#undoBtn');assert.ok(await p.isHidden('#pageNav'));
+    await p.click('#redoBtn');await restore(p);
+    assert.deepEqual(await data(),before);
+    assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
+    await pickLayer(p,'表1');
+    assert.match(await p.inputValue('#tableData'),/翼幅/);
+    await pickLayer(p,'図2');
+    assert.ok(await p.isVisible('#chartData'));
+});
+
+test('欄内で図を左右と中央にそろえ、取り消しと位置固定を守る',async t=>{
+    const p=await open(t);
+    await p.click('#addShapeBtn');
+    await p.fill('#width','220');
+    const edge=()=>p.evaluate(()=>{
+        const box=sectionBody(sections(model).find(l=>contains(sectionBody(l),layerBounds(selected))));
+        return [selected.x,box.x,box.width,historyIndex];
+    });
+    const before=await edge();
+    await p.click('[data-align=center]');
+    const [x,left,w]=await edge();
+    assert.ok(Math.abs(x-left-(w-220)/2)<=.5);
+    await p.click('#undoBtn');
+    assert.deepEqual(await edge(),before);
+    await p.click('[data-align=right]');
+    assert.equal((await edge())[0],left+w-220);
+    await p.getByText('位置を固定',{exact:true}).click();
+    assert.ok(await p.isDisabled('[data-align=left]'));
+});
+
+for(const width of [1280,390,320]) test('作業台の紙面幅と操作欄を保ち、表示切替で印刷に混ぜない '+width,async t=>{
+    const p=await open(t,width,{hasTouch:width<821});
+    const bounds=async()=>p.evaluate(()=>[paper.getBoundingClientRect().width,viewport.clientWidth,
+        ...[document.documentElement,document.querySelector('.inspector'),document.querySelector('.library')]
+            .map(el=>el.scrollWidth-el.clientWidth)]);
+    const [printed,space,...excess]=await bounds();
+    assert.ok(printed>space*.89 && printed<=space && Math.max(...excess)<2);
+    await p.click('#sampleBtn');
+    await p.click('#fitToScreenBtn');
+    assert.ok(await p.evaluate(()=>viewport.scrollHeight<=viewport.clientHeight+1));
+    await p.click('#fitWidthBtn');
+    await p.click('#sheet2');
+    assert.ok(Math.max(...(await bounds()).slice(2))<2);
+    assert.ok(await p.evaluate(()=>{
+        buildPrintedPages();
+        const host=document.querySelector('#printSheets');
+        return host.querySelectorAll('.canvas').length===2 && !host.querySelector('.ui-icon, .edit-handle, button');
+    }));
+});
+
+test('部分書式の表示が選択した見出しの混在・解除に追従し、整列は移動先の項目を基準にする',async t=>{
+    const p=await open(t);
+    await pickLayer(p,'背景と目的');
+    await p.fill('#sectionHeading','Ⅰ　背景と目的');
+    const range=async end=>{
+        await p.focus('#sectionHeading');
+        await p.locator('#sectionHeading').evaluate((el,e)=>el.setSelectionRange(2,e),end);
+        await p.waitForSelector('#selectionTools');
+    };
+    await range(4);
+    await p.click('#rangeBold');
+    assert.equal(await p.getAttribute('#rangeBold','aria-pressed'),'true');
+    await range(7);
+    await p.waitForSelector('#rangeBold[aria-pressed=mixed]');
+    assert.match(await p.innerText('#selectionKind'),/見出し/);
+    await p.click('#rangeClear');
+    assert.equal(await p.getAttribute('#rangeBold','aria-pressed'),'false');
+    await p.click('#addShapeBtn');
+    await p.fill('#width','180');
+    await p.fill('#posX','1400');
+    await p.click('[data-align=left]');
+    assert.equal(await p.inputValue('#posX'),String(await p.evaluate(()=>sections(model).find(l=>l.heading.includes('結果')).x)));
+});
+
+test('紙面の表示位置は別々に保ち、クリックで選んだタイトルに入力し、元に戻せる',async t=>{
+    const p=await open(t);
+    await p.click('#startTitle');
+    await p.keyboard.insertText('養液の濃度と葉の色');
+    assert.equal(await p.textContent('.title .text-content'),'養液の濃度と葉の色');
+    assert.equal(await p.locator('.entry-guides').count(),0);
+    p.once('dialog',d=>d.accept());
+    await openReport(p);
+    await p.click('#zoomInBtn');
+    await p.locator('.canvas-wrapper').evaluate(v=>v.scrollTop=200);
+    const view=()=>p.evaluate(()=>[zoom,viewport.scrollTop,historyIndex]);
+    const first=await view();
+    await p.click('#sheet2');
+    await p.click('#fitToScreenBtn');
+    const second=await view();
+    assert.notEqual(first[0],second[0]);
+    await p.click('#sheet1');
+    assert.deepEqual(await view(),first);
+    await p.click('#previewBtn');
+    await p.click('#sheet2');
+    await p.keyboard.press('Escape');
+    assert.deepEqual(await view(),second);
+    await p.click('#sheet1');
+    assert.deepEqual(await view(),first);
+    await p.click('#undoBtn');
+    assert.equal(await p.textContent('.title .text-content'),'養液の濃度と葉の色');
+});

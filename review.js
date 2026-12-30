@@ -118,11 +118,17 @@ function updateExportReview({issues,empty}) {
     const included=i=>both || i===(model.pageIndex||0);
     const failed=issues.filter(issue=>issue.blocking);
     const warnings=[];
-    $('confirmExport').disabled=failed.some(issue=>included(issue.index));
+    const blocked=failed.some(issue=>included(issue.index));
+    $('confirmExport').disabled=blocked;
     $('printBtn').disabled=failed.length>0;
-    if(failed.length)warnings.push((failed[0].index+1)+'枚目のグラフを表示できません。「発表前チェック」から修正してください。');
+    if(failed.length) {
+        const pages=[...new Set(failed.map(issue=>(issue.index+1)+'枚目'))];
+        warnings.push(pages.join('・')+'のグラフを修正してください。');
+        if(!blocked)warnings.push((model.pageIndex+1)+'枚目はダウンロードできます。');
+    } else if($('exportIssues').childElementCount) {
+        warnings.push('印刷前に確認してください。指摘を選ぶと編集に戻れます。');
+    }
     if(empty.some(included))warnings.push('空白の用紙を出力します。');
-    if($('exportIssues').childElementCount)warnings.push('印刷前に確認してください。指摘を選ぶと編集に戻れます。');
     if(!$('sizeError').hidden)warnings.push('用紙サイズは変更前の寸法です。');
     $('exportWarning').textContent=warnings.join(' ');
     $('reviewExport').textContent=issues.length?'発表前チェック（'+issues.length+'件）':'発表前チェック';

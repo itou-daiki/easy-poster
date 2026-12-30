@@ -15,7 +15,8 @@ const shapeNames = {rect:'四角形', ellipse:'楕円', triangle:'三角形', li
 let model = newPoster();
 let selected = null;
 let zoom = 1;
-let fit = true;
+let fit = 'width';
+let previewOrigin = null;
 let pointer;
 let preview = false;
 let currentView = 'paper';
@@ -79,6 +80,7 @@ function snapshot(value) {
 }
 
 function commit(key, undoSheet = model.pageIndex) {
+    paper.parentElement.querySelector('.entry-guides')?.remove();
     const now = Date.now();
     const combine = key && key === lastEdit?.key && now - lastEdit.time < 900
         && historyIndex === projectHistory.length - 1 && projectHistory[historyIndex] !== savedState;
@@ -107,8 +109,11 @@ function replaceProject(next, addHistory = true) {
     $('projectTitle').value = model.metadata.title;
     draw();
     showPanel('paper');
-    fitPaper();
+    panMode(false);
+    viewport.scrollTo(0,0);
+    fitPaper(preview || !model.layers.length ? 'page' : 'width');
     if (addHistory) {
+        otherView=null;
         if (studioMode) document.dispatchEvent(new Event('poster:replace'));
         commit(null, previousSheet);
     }
@@ -119,18 +124,16 @@ function moveHistory(direction) {
     if (!projectHistory[index]) return;
     const next = snapshot(projectHistory[index].state);
     const sheet = direction < 0 ? projectHistory[historyIndex].undoSheet : next.pageIndex;
+    otherView=null;
     const id = sheet === model.pageIndex ? selected?.id : null;
     const view = currentView;
-    const previousZoom = !fit && next.canvas.width === model.canvas.width &&
-        next.canvas.height === model.canvas.height ? zoom : null;
+    const previousView = next.canvas.width === model.canvas.width && next.canvas.height === model.canvas.height
+        && model.pageIndex===sheet ? viewPosition() : null;
     historyIndex = index;
     replaceProject(onSheet(next, sheet), false);
-    if (previousZoom) {
-        fit = false;
-        setZoom(previousZoom);
-    }
     if (id) select(model.layers.find(layer => layer.id === id));
     if(view==="bulk") showPanel(view);
+    if (previousView) restoreView(previousView);
     updateHistory();
     scheduleDraft();
 }
@@ -208,7 +211,7 @@ function startTemplate(template) {
         ? 'このひな形でStudioの作品を置き換えますか？ 今の本文や図は消え、共有先の表示も変わります。'
         : '新しい作品に切り替えますか？「戻す」で復元できます。')) return;
     $('newDialog').close();
-    replaceProject(newPoster(template));
+    replaceProject(template==='example' ? flightExample() : newPoster(template));
 }
 
 function updateSize() {
@@ -273,7 +276,10 @@ function syncPaper() {
 function panMode(on) {
     viewport.classList.toggle('panning', on);
     $('panBtn').setAttribute('aria-pressed', String(on));
-    $('panBtn').textContent = on ? '移動を終了' : '紙面を移動';
+    const button=$('panBtn');
+    button.title=on?'移動を終了':'紙面を移動';
+    button.setAttribute('aria-label',button.title);
+    button.replaceChildren(toolIcon('panBtn'));
 }
 
 function setZoom(value) {
@@ -285,23 +291,54 @@ function setZoom(value) {
     paper.style.setProperty('--handle', (mobile.matches ? 22 : 11) / zoom + 'px');
     paper.style.setProperty('--line-width', 2 / zoom + 'px');
     if (selected?.type==='shape') placeRotationHandle(paper.querySelector('.rotate-handle'),selected);
+    $('fitWidthBtn').setAttribute('aria-pressed',String(fit==='width'));
+    $('fitToScreenBtn').setAttribute('aria-pressed',String(fit==='page'));
     $('zoomValue').textContent = Math.round(zoom * 100) + '%';
     $('panBtn').hidden = preview || (model.canvas.height * zoom <= viewport.clientHeight - 24 &&
         model.canvas.width * zoom <= viewport.clientWidth - 24);
     if ($('panBtn').hidden) panMode(false);
 }
 
-function fitPaper() {
-    fit = true;
-    setZoom(Math.min((viewport.clientWidth - 28) / model.canvas.width, (viewport.clientHeight - 28) / model.canvas.height, 1));
+function fitPaper(mode='page') {
+    fit = mode;
+    const horizontal=(viewport.clientWidth-24)/model.canvas.width;
+    const vertical=(viewport.clientHeight-24)/model.canvas.height;
+    setZoom(Math.min(horizontal,mode==='page'?vertical:1,1));
 }
 
+function viewPosition() {
+    return {fit,zoom,x:viewport.scrollLeft,y:viewport.scrollTop};
+}
+
+function restoreView(position) {
+    if(position.fit) fitPaper(position.fit);
+    else {
+        fit='';
+        setZoom(position.zoom);
+    }
+    viewport.scrollTo(position.x,position.y);
+}
+
+// Preserve the part being read, even when no element is selected. The paper
+// is centered on either axis until that dimension outgrows the viewport.
 function zoomBy(factor) {
-    fit = false;
-    const center = selected || { x: 0, y: 0, ...model.canvas };
+    const frame=viewport.getBoundingClientRect();
+    const origin=paper.getBoundingClientRect();
+    const x=frame.left+frame.width/2, y=frame.top+frame.height/2;
+    const center=selected?.visible && !viewport.classList.contains('panning') ?
+        layerElement(selected).getBoundingClientRect() : null;
+    const anchor=(at, start, extent, low, high, scroll)=>{
+        const position=start+extent/2;
+        if(center && position>low && position<high) return [position,at];
+        return scroll===0 && start<=low+14 ? [start,start] : [at,at];
+    };
+    const [fromX,toX]=anchor(x,center?.left??origin.left,center?.width??origin.width,frame.left,frame.right,viewport.scrollLeft);
+    const [fromY,toY]=anchor(y,center?.top??origin.top,center?.height??origin.height,frame.top,frame.bottom,viewport.scrollTop);
+    const old=zoom;
+    fit='';
     setZoom(zoom * factor);
-    viewport.scrollLeft = zoom * (center.x + center.width / 2) - viewport.clientWidth / 2;
-    viewport.scrollTop = zoom * (center.y + center.height / 2) - viewport.clientHeight / 2;
+    const now=paper.getBoundingClientRect();
+    viewport.scrollBy(now.left+(fromX-origin.left)*zoom/old-toX,now.top+(fromY-origin.top)*zoom/old-toY);
 }
 
 function showPanel(view) {
@@ -313,13 +350,13 @@ function showPanel(view) {
         const hint = $('startHint');
         const hasDefaultTitle = model.layers.some(layer =>
             layer.type === 'title' && layer.visible && layer.text === '研究タイトル');
-        hint.hidden = model.layers.length > 0 && !hasDefaultTitle;
-        hint.textContent = model.layers.length === 0
-            ? '「＋ 項目」から「題名」を選び、研究のタイトルを入力します。'
-            : '「研究タイトル」を選んで題名を入力し、各欄に本文を入れます。';
+        $('startTitle').hidden=!hasDefaultTitle;
+        hint.hidden=!!model.layers.length;
+        hint.textContent='「項目」から題名を追加できます。';
     }
     $('propertiesPanel').hidden = view !== 'edit';
     $('mobileLayers').hidden = view !== 'layers';
+    document.querySelector('.inspector').setAttribute('data-panel',view);
     all('[data-view]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.view === view)));
     document.querySelector('.inspector').scrollTop = 0;
 }
@@ -591,13 +628,31 @@ function editIssue(issue) {
 }
 
 let visibleIssues = [];
+let inspectedPeer;
+let peerIssues = [];
 function checkOverflow() {
     const issues = printIssues(paper, model, model.pageIndex || 0);
     visibleIssues = issues;
+    // Edits shared by both pages replace the peer snapshot. Avoid rebuilding
+    // the other page while typing or dragging on the current one.
+    if (inspectedPeer !== model.peer) {
+        inspectedPeer=model.peer;
+        peerIssues=model.peer ? measurePrintIssues([model.peer]).map(i=>({...i,sheet:1-model.pageIndex})) : [];
+    }
+    if(model.peer) {
+        for(const [index,button] of [$('sheet1'),$('sheet2')].entries()) {
+            const count=(index===model.pageIndex?issues:peerIssues).length;
+            button.classList.toggle('has-issue',!!count);
+            button.setAttribute('aria-label',(index+1)+'枚目'+(count?'　確認'+count+'件':''));
+        }
+    }
     const warning = $('overflowWarning');
-    warning.hidden = !issues.length;
-    warning.textContent = issues.length === 1 ? issues[0].problem : issues.length + 'か所を確認';
-    warning.onclick = issues.length ? () => editIssue(issues[0]) : null;
+    const first=issues[0] || peerIssues[0];
+    warning.hidden = !first;
+    warning.textContent = !first ? '' : !issues.length ? (first.sheet+1)+'枚目　'+first.label+'を確認' :
+        issues.length === 1 ? first.problem : issues.length + 'か所を確認';
+    warning.title=first?.problem||'';
+    warning.onclick = first ? () => editIssue(first) : null;
     if ($('chartFeedback') && selected?.type === 'chart') {
         $('chartFeedback').textContent = layerElement(selected)?.querySelector('.chart-error')?.textContent || '';
     }
@@ -763,6 +818,7 @@ function markSelected(element, layer) {
 
 function select(layer) {
     if (preview) return;
+    if (layer) paper.parentElement.querySelector('.entry-guides')?.remove();
     paper.querySelector('.selected')?.classList.remove('selected');
     paper.querySelectorAll('.edit-handle').forEach(handle => handle.remove());
     selected = layer || null;
@@ -828,7 +884,11 @@ function updateList() {
         const action = (name, label, handler) => {
             const button = document.createElement('button');
             button.className = name;
-            button.textContent = label;
+            if (name==='layer-name') button.textContent=label;
+            else {
+                button.append(toolIcon(name==='delete-btn'?'delete':layer.visible?'visible':'hidden'));
+                button.setAttribute('aria-label',title+'を'+label);
+            }
             button.title = name==='layer-name' ? label : label + ' ' + title;
             if (name === 'layer-name') button.setAttribute('aria-pressed', String(selected === layer));
             button.addEventListener('click', handler);
@@ -910,6 +970,11 @@ function renderProperties() {
     }
     const heading = document.createElement('h2');
     heading.textContent = labels[layer.type] + 'の編集';
+    if (layer.type==='section' || layer.number) {
+        const context=document.createElement('span');
+        context.textContent=layer.number || layer.heading;
+        heading.append(context);
+    }
     host.append(heading);
     const group = () => {
         const div = document.createElement('div');
@@ -971,6 +1036,11 @@ function renderProperties() {
             if(move?.locked){syncGeometry();return notify(fixedMemberMessage);}
             if (['text','heading','content','tableData','number','caption'].includes(key)) editText(layer,key,input.value);
             else layer[key] = kind === 'number' ? input.valueAsNumber : input.value;
+            if(key==='number'||key==='heading') {
+                const context=heading.querySelector('span') || document.createElement('span');
+                context.textContent=input.value;
+                heading.append(context);
+            }
             if (key === 'width' && layer.type === 'section' && !layer.summary) layer.tabWidth = layer.width;
             constrain(layer, model.canvas);
             if(move)move.follow();
@@ -1009,8 +1079,8 @@ function renderProperties() {
             editBlock(p=>fullRow(p,p.layers.find(l=>l.id===layer.id)),layer.id);
         },row);
         action('この下に挿入',()=>openInsert(layer),row);
-        action('この上に挿入',()=>openInsert(layer,true));
-        action('一括設定',()=>showPanel('bulk'));
+        row.className='section-actions';
+        action('この上に挿入',()=>openInsert(layer,true),row);
         field('heading', '見出し', 'textarea', 'sectionHeading');
         action('見出しの文字を枠に合わせる', () => fitTextSize(layer)).id = 'fitText';
         field('content', '本文', 'textarea', 'sectionContent');
@@ -1024,6 +1094,7 @@ function renderProperties() {
         field('headingBackgroundColor', '見出しの背景', 'color');
         field('headingColor', '見出しの文字', 'color');
         field('contentColor', '本文の文字', 'color');
+        host.append(row);
     } else if (layer.type === 'shape') {
         const choices = document.createElement('div');
         choices.className = 'shape-choices';
@@ -1074,7 +1145,12 @@ function renderProperties() {
         feedback.id = 'chartFeedback';
         feedback.setAttribute('role','status');
         feedback.textContent = layerElement(layer).querySelector('.chart-error')?.textContent || '';
-        host.append(hint,feedback);
+        const help=document.createElement('details');
+        const instructions=document.createElement('summary');
+        instructions.textContent='データの入力方法';
+        help.append(instructions,hint);
+        data.setAttribute('aria-describedby','chartFeedback');
+        host.append(feedback,help);
         const axes = group();
         const xLabel = field('xAxisLabel','横軸名・単位','text','xAxisLabel',axes);
         const yLabel = field('yAxisLabel','縦軸名・単位','text','yAxisLabel',axes);
@@ -1102,8 +1178,12 @@ function renderProperties() {
         if (layer.backgroundColor) field('backgroundColor', '背景色', 'color');
     }
     if(['image','chart','table'].includes(layer.type)&&!layer.badge) {
-        field('number','図表番号','text','figureNumber');
-        field('caption','キャプション','text');
+        const caption=group();
+        caption.classList.add('caption-fields');
+        field('number','図表番号','text','figureNumber',caption);
+        field('caption','キャプション','text','caption',caption);
+        const dataField=$('chartData') || $('tableData');
+        if(dataField) ($('chartFeedback') || dataField.closest('label')).after(caption);
     }
     if(['table','shape','chart'].includes(layer.type))
         action('この要素をSVGで保存',()=>{
@@ -1115,6 +1195,7 @@ function renderProperties() {
         }).disabled=!layer.visible;
     if (layer.type==='section'||layer.type==='title')
         action(lockedWidth(layer,model)?'横幅の固定を解除':'横幅を固定',toggleWidthLock);
+    if(isFigure(layer)) alignmentTools(layer,host);
     const pos = group();
     field('x', '左から', 'number', 'posX', pos);
     field('y', '上から', 'number', 'posY', pos);
@@ -1147,6 +1228,7 @@ function syncGeometry() {
     if (!selected) return;
     for (const input of all('#propertiesContent input[type=number][data-key]')) input.value = selected[input.dataset.key];
     if (selected.type === 'table') syncTableSizes(selected);
+    document.querySelector('.align-tools')?.dispatchEvent(new Event('geometrychange'));
 }
 
 function duplicateLayer(layer) {
@@ -1416,6 +1498,12 @@ function shortcuts(event) {
         }
         return;
     }
+    if (model.peer && event.altKey && !event.ctrlKey && !event.metaKey && ['PageUp','PageDown'].includes(event.key)) {
+        event.preventDefault();
+        changeSheet(event.key==='PageUp'?0:1);
+        $('sheet'+(model.pageIndex+1)).focus();
+        return;
+    }
     if (event.key === 'Escape') {
         if (preview) togglePreview();
         else if (viewport.classList.contains('panning')) panMode(false);
@@ -1474,24 +1562,45 @@ function shortcuts(event) {
 
 function toggleFocus() {
     const focused = document.body.classList.toggle('focus');
-    $('focusBtn').textContent = focused ? 'パネル表示' : '広く使う';
-    fitPaper();
+    const button=$('focusBtn');
+    button.setAttribute('aria-pressed',String(focused));
+    button.title=focused?'パネル表示':'広く使う';
+    button.setAttribute('aria-label',button.title);
+    if(fit) fitPaper(fit);
 }
 
 function togglePreview() {
     if (preview && document.body.classList.contains('studio-viewer')) return;
-    if (!preview) select(null);
+    if (!preview) {
+        previewOrigin={...viewPosition(),view:currentView,id:selected?.id,sheet:model.pageIndex,
+            scroll:document.querySelector('.inspector').scrollTop};
+        panMode(false);
+        select(null);
+    }
     preview = !preview;
     document.body.classList.toggle('preview', preview);
     paper.inert = preview;
-    $('previewBtn').textContent = preview ? '編集に戻る' : 'プレビュー';
-    $('previewBtn').setAttribute('aria-pressed', preview);
-    fitPaper();
+    const button=$('previewBtn');
+    button.lastChild.textContent=preview?'編集に戻る':'プレビュー';
+    button.setAttribute('aria-pressed',String(preview));
+    if (preview) return fitPaper();
+    if (previewOrigin && previewOrigin.sheet===model.pageIndex) {
+        if(previewOrigin.id) select(model.layers.find(l=>l.id===previewOrigin.id));
+        showPanel(previewOrigin.view);
+        restoreView(previewOrigin);
+        document.querySelector('.inspector').scrollTop=previewOrigin.scroll;
+    } else {
+        // Closing the preview on the other sheet is also a sheet switch.
+        if (otherView) restoreView(otherView);
+        else fitPaper('width');
+        otherView=previewOrigin;
+    }
+    previewOrigin=null;
 }
 
 function exportSettings() {
     const format = $('exportFormat').value;
-    if (!exportButton.disabled) {
+    if (!exportButton.hasAttribute('aria-busy')) {
         const target = !model.peer ? '' : ['pdf','pptx','canva'].includes(format) ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
         exportButton.textContent = target + 'ダウンロード';
     }
@@ -1538,7 +1647,11 @@ function showExport() {
     list.replaceChildren();
     for (const issue of review.printIssues) {
         const button = document.createElement('button');
-        button.textContent = prefix(issue.sheet) + issue.label + '　' + issue.problem;
+        const row = document.createElement('span');
+        const subject = document.createElement('strong');
+        subject.textContent = prefix(issue.sheet) + issue.label;
+        row.append(subject, '　' + issue.problem);
+        button.append(row);
         button.onclick = () => editIssue(issue);
         list.append(button);
     }
@@ -1557,6 +1670,7 @@ function showExport() {
 async function exportPoster() {
     const button = exportButton;
     const format = $('exportFormat').value;
+    button.setAttribute('aria-busy','true');
     button.disabled = true;
     button.textContent = '出力中…';
     try {
@@ -1609,6 +1723,7 @@ async function exportPoster() {
     } catch (error) {
         $('exportWarning').textContent = '出力できませんでした。' + error.message;
     } finally {
+        button.removeAttribute('aria-busy');
         button.disabled = false;
         exportSettings();
     }
@@ -1622,6 +1737,7 @@ function updateMobile() {
 }
 
 function bindControls() {
+    setupWorkbench();
     bindType();bindBulk();bindEditor();
     $('addChartBtn').onclick=()=>insert({type:'chart',name:'グラフ',chartType:'bar',boxMode:'raw',chartTitle:'',
         chartData:chartSample({chartType:'bar'}),color:'#145a87',fontSize:Math.round(19*sizedRatio(model)),...insertionBox('chart')});
@@ -1739,7 +1855,8 @@ function bindControls() {
     viewport.addEventListener('lostpointercapture', () => { panStart = null; });
     $('zoomInBtn').onclick = () => zoomBy(1.25);
     $('zoomOutBtn').onclick = () => zoomBy(.8);
-    $('fitToScreenBtn').onclick = fitPaper;
+    $('fitToScreenBtn').onclick = () => fitPaper();
+    $('fitWidthBtn').onclick = () => fitPaper('width');
     $('focusBtn').onclick = toggleFocus;
     $('undoBtn').onclick = () => moveHistory(-1);
     $('redoBtn').onclick = () => moveHistory(1);
@@ -1767,7 +1884,7 @@ function bindControls() {
     document.addEventListener('keydown', shortcuts);
     // Fitting can itself resize the toolbar and canvas. Wait until the next frame.
     new ResizeObserver(() => {
-        if (fit) requestAnimationFrame(() => { if (fit) fitPaper(); });
+        if (fit) requestAnimationFrame(() => { if (fit) fitPaper(fit); });
     }).observe(viewport);
     mobile.addEventListener('change', updateMobile);
     updateMobile();
@@ -1776,6 +1893,7 @@ function bindControls() {
 function init() {
     bindControls();
     replaceProject(model, false);
+    showEntryGuides();
     projectHistory.push({ state: snapshot(model) });
     historyIndex = 0;
     savedState = projectHistory[0];
