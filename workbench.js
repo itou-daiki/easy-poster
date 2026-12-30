@@ -2,6 +2,9 @@
 
 // Controls live outside the artwork so they cannot enter an exported sheet.
 const toolPaths = {
+    search:'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM16 15l6 6',
+    magnify:'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM16 15l6 6M8 10h6M11 7v6',
+    returnView:'M10 4H4v6M14 4h6v6M4 14v6h6M20 14v6h-6M9 9h6v6H9z',
     newBtn:'M3 3h18v18H3z M3 9h18M12 9v12',
     importBtn:'M2 18V5h8l2 3h9v3M2 19l3-8h17l-3 8z',
     saveProjectBtn:'M5 3h12l4 4v14H3V3h2 M7 3v6h9V3M7 21v-8h10v8',
@@ -41,6 +44,24 @@ function toolIcon(key) {
 }
 
 function setupWorkbench() {
+    const search=$('layerSearch');
+    search.parentElement.prepend(toolIcon('search'));
+    search.oninput=searchLayers;
+    search.onkeydown=event=>{
+        if (event.isComposing) return;
+        if (event.key==='Enter') $('searchResults').querySelector('button')?.click();
+        if (event.key==='Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            $('clearSearch').click();
+        }
+    };
+    $('clearSearch').onclick=()=>{
+        search.value='';
+        searchLayers();
+        search.focus();
+    };
+    $('zoomSelection').onclick=toggleSelectionZoom;
     for (const button of all('.header-actions button, .quick button, .canvas-tools button, #startTitle, #sampleBtn, #jumpSpacing, #preflightBtn')) {
         if (!toolPaths[button.id]) continue;
         button.prepend(toolIcon(button.id));
@@ -59,6 +80,145 @@ function setupWorkbench() {
         $('paperMargin').focus({preventScroll:true});
         $('spacingTitle').scrollIntoView({block:'start'});
     };
+}
+
+function locateLayer(layer) {
+    if (document.body.classList.contains('focus')) toggleFocus();
+    panMode(false);
+    select(layer);
+    if (layer.visible) layerElement(layer).scrollIntoView({block:'nearest',inline:'nearest'});
+}
+
+// Search display text only. Never index image data, IDs or saved history.
+function searchLayers() {
+    const search=$('layerSearch'), results=$('searchResults'), count=$('searchCount');
+    const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+    const query=normalize(search.value);
+    $('layersList').hidden=!!query;
+    $('clearSearch').hidden=!search.value;
+    results.hidden=count.hidden=!query;
+    results.replaceChildren();
+    if (!query) return;
+    for (const [index,page] of sheets().entries()) {
+        for (const layer of page.layers) {
+            const title=nameOf(layer);
+            const values=[title,labels[layer.type],layer.text,layer.content,layer.chartTitle,
+                layer.chartData,layer.tableData,layer.xAxisLabel,layer.yAxisLabel,layer.caption,
+                ...(layer.annotations || []).map(note=>note.text)];
+            const match=values.find(s=>s && normalize(s).includes(query));
+            if (!match) continue;
+            const button=document.createElement('button'), location=document.createElement('small');
+            const excerpt=document.createElement('span');
+            const source=match.replace(/\s+/g,' ').trim();
+            const start=Math.max(0,normalize(source).indexOf(query)-10);
+            const block=isFigure(layer) && sections(page).find(s=>contains(s,layerBounds(layer)));
+            location.textContent=[model.peer?(index+1)+'枚目':'',block?.heading,layer.visible?'':'非表示'].filter(Boolean).join(' ・ ');
+            excerpt.textContent=(start?'…':'')+source.slice(start,start+58)+(source.length>start+58?'…':'');
+            if (location.textContent) button.append(location);
+            if (match!==title) {
+                const name=document.createElement('strong');
+                name.textContent=title.slice(0,48);
+                button.append(name);
+            }
+            button.append(excerpt);
+            button.onclick=()=>{
+                search.value='';
+                changeSheet(index);
+                const target=model.layers.find(l=>l.id===layer.id);
+                if (target) locateLayer(target);
+            };
+            results.append(button);
+        }
+    }
+    count.textContent=results.childElementCount ? (model.peer?'2枚から ':'')+results.childElementCount+'件' : '一致する要素がありません';
+}
+
+// This is a temporary view of the selected artwork, never a document edit.
+let selectionOrigin=null;
+function selectionScale(box) {
+    return Math.min((viewport.clientWidth-36)/box.width,(viewport.clientHeight-36)/box.height,4);
+}
+function syncSelectionZoom() {
+    const button=$('zoomSelection');
+    button.hidden=preview || !(selectionOrigin || selected?.visible);
+    if (button.hidden) return;
+    const label=selectionOrigin?'表示を戻す':selectionScale(layerBounds(selected))>zoom?'選択を拡大':'選択全体';
+    if (button.textContent!==label) button.replaceChildren(toolIcon(selectionOrigin?'returnView':'magnify'),label);
+}
+function toggleSelectionZoom() {
+    if (selectionOrigin) return restoreView(selectionOrigin);
+    if (!selected?.visible) return;
+    const box=layerBounds(selected);
+    selectionOrigin=viewPosition();
+    fit='';
+    setZoom(selectionScale(box));
+    const frame=viewport.getBoundingClientRect(), canvas=paper.getBoundingClientRect();
+    viewport.scrollBy(canvas.left+(box.x+box.width/2)*zoom-frame.left-frame.width/2,
+        canvas.top+(box.y+box.height/2)*zoom-frame.top-frame.height/2);
+}
+
+// Keep incomplete input out of history, downloads and live collaboration.
+function openDataEditor(layer) {
+    const dialog=$('dataDialog'), input=$('dataInput'), preview=$('dataPreview');
+    const apply=$('dataApply'), error=$('dataError'), summary=$('dataSummary');
+    const table=layer.type==='table', field=table?'tableData':'chartData';
+    const initial=layer[field];
+    $('dataHeading').textContent=(table?'表':chartNames[layer.chartType])+'のデータ編集';
+    $('dataHelp').textContent=table?'列は半角カンマ（,）で区切り、行ごとに改行します。1行目が見出しです。':chartHelp(layer);
+    input.value=initial;
+    function update() {
+        preview.replaceChildren();
+        error.textContent='';
+        summary.textContent='プレビュー';
+        const value=input.value;
+        try {
+            if (table) {
+                if (value.includes('\t')) throw Error('列は半角カンマ（,）で区切ってください。');
+                const rows=tableRows(value);
+                const columns=Math.max(...rows.map(row=>row.length));
+                summary.textContent='プレビュー　'+rows.length+'行 × '+columns+'列';
+                const grid=document.createElement('table');
+                for (const [i,values] of rows.entries()) {
+                    const row=grid.insertRow();
+                    for (const text of values) {
+                        const cell=document.createElement(i?'td':'th');
+                        cell.textContent=text;
+                        row.append(cell);
+                    }
+                }
+                preview.append(grid);
+            } else {
+                const height=parseFloat(layerElement(layer)?.querySelector('.graphic-body')?.style.height);
+                preview.append(chartGraphic({...layer,chartData:value},height || layer.height,model.settings.layout));
+            }
+        } catch (e) {
+            error.textContent=e.message;
+        }
+        apply.disabled=!!error.textContent;
+        preview.hidden=apply.disabled;
+    }
+    input.oninput=update;
+    apply.onclick=()=>{
+        const target=$(field);
+        if (selected?.id!==layer.id || !target || target.value!==initial || selected.chartType!==layer.chartType || selected.boxMode!==layer.boxMode) {
+            error.textContent='編集中に元のデータが変わりました。入力内容をコピーしてから、開き直してください。';
+            return;
+        }
+        if (input.value!==initial) {
+            lastEdit=null;
+            target.value=input.value;
+            target.dispatchEvent(new Event('input',{bubbles:true}));
+            lastEdit=null;
+        }
+        dialog.close();
+    };
+    dialog.onclose=()=>{
+        input.oninput=apply.onclick=null;
+        input.value='';
+        preview.replaceChildren();
+    };
+    update();
+    dialog.showModal();
 }
 
 // Hints belong to the initial workspace only, never to the printable canvas.

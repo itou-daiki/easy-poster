@@ -101,6 +101,7 @@ function updateHistory() {
 
 function replaceProject(next, addHistory = true) {
     openGeneration++;
+    $('layerSearch').value='';
     const previousSheet = model.pageIndex;
     model = next;
     selected = null;
@@ -297,9 +298,11 @@ function setZoom(value) {
     $('panBtn').hidden = preview || (model.canvas.height * zoom <= viewport.clientHeight - 24 &&
         model.canvas.width * zoom <= viewport.clientWidth - 24);
     if ($('panBtn').hidden) panMode(false);
+    syncSelectionZoom();
 }
 
 function fitPaper(mode='page') {
+    selectionOrigin=null;
     fit = mode;
     const horizontal=(viewport.clientWidth-24)/model.canvas.width;
     const vertical=(viewport.clientHeight-24)/model.canvas.height;
@@ -307,10 +310,11 @@ function fitPaper(mode='page') {
 }
 
 function viewPosition() {
-    return {fit,zoom,x:viewport.scrollLeft,y:viewport.scrollTop};
+    return {fit,zoom,x:viewport.scrollLeft,y:viewport.scrollTop,selectionOrigin};
 }
 
 function restoreView(position) {
+    selectionOrigin=position.selectionOrigin || null;
     if(position.fit) fitPaper(position.fit);
     else {
         fit='';
@@ -878,7 +882,16 @@ function groupMotion(layer) {
 
 const fixedMemberMessage='中の要素が位置固定されています。固定を解除するとまとめて移動できます。';
 
+function toggleVisibility(layer) {
+    layer.visible=!layer.visible;
+    renderLayer(layer);
+    updateList();
+    if (layer===selected) renderProperties();
+    commit();
+}
+
 function updateList() {
+    syncSelectionZoom();
     const host = $('layersList');
     const { groups, nested, outside } = layerGroups(model);
     const rows = document.createDocumentFragment();
@@ -901,16 +914,8 @@ function updateList() {
             button.addEventListener('click', handler);
             row.append(button);
         };
-        action('layer-name', title, () => {
-            select(layer);
-            if (layer.visible) layerElement(layer).scrollIntoView({block:'nearest', inline:'nearest'});
-        });
-        action('visibility-btn', layer.visible ? '隠す' : '表示', () => {
-            layer.visible = !layer.visible;
-            renderLayer(layer);
-            updateList();
-            commit();
-        });
+        action('layer-name', title, () => locateLayer(layer));
+        action('visibility-btn', layer.visible ? '隠す' : '表示', () => toggleVisibility(layer));
         action('delete-btn', '削除', () => deleteLayer(layer));
         return row;
     }
@@ -943,7 +948,8 @@ function updateList() {
     }
     host.replaceChildren(rows);
     if (!model.layers.length) host.textContent = '文字や図表を追加してください。';
-    if (!mobile.matches) host.querySelector('.active')?.scrollIntoView({block:'nearest'});
+    searchLayers();
+    if (!mobile.matches && !host.hidden) host.querySelector('.active')?.scrollIntoView({block:'nearest'});
 }
 
 function deleteLayer(layer) {
@@ -983,6 +989,14 @@ function renderProperties() {
         heading.append(context);
     }
     host.append(heading);
+    if (layer.type==='table' || layer.type==='chart') {
+        const expand=document.createElement('button');
+        expand.id='expandData';
+        expand.setAttribute('aria-haspopup','dialog');
+        expand.append(toolIcon('focusBtn'),'広く入力');
+        expand.onclick=()=>openDataEditor(layer);
+        heading.append(expand);
+    }
     const group = () => {
         const div = document.createElement('div');
         div.className = 'pair';
@@ -996,6 +1010,16 @@ function renderProperties() {
         parent.append(btn);
         return btn;
     };
+    if (!layer.visible) {
+        const banner=document.createElement('div');
+        banner.className='hidden-layer';
+        banner.append('この要素は非表示です');
+        action('紙面に再表示',()=>{
+            toggleVisibility(layer);
+            layerElement(layer).scrollIntoView({block:'nearest',inline:'nearest'});
+        },banner);
+        host.append(banner);
+    }
     function field(key, name, kind, id = key, parent = host, options = {}) {
         const label = document.createElement('label');
         label.textContent = name;
@@ -1610,6 +1634,9 @@ function togglePreview() {
 
 function exportSettings() {
     const format = $('exportFormat').value;
+    for (const button of all('[data-export]')) {
+        button.setAttribute('aria-pressed',String(format===button.dataset.export));
+    }
     if (!exportButton.hasAttribute('aria-busy')) {
         const target = !model.peer ? '' : ['pdf','pptx','canva'].includes(format) ? '2枚とも' : (model.pageIndex + 1) + '枚目を';
         exportButton.textContent = target + 'ダウンロード';
@@ -1631,7 +1658,8 @@ function exportSettings() {
     const factor = Math.min(scale, maxScale);
     const mm = paperMillimeters(model);
     $('exportSize').textContent = width * factor + ' × ' + height * factor + ' px　' +
-        Math.round(width * factor * 25.4 / mm[0]) + ' dpi 相当' + (scale > factor ? '（用紙に合わせて調整）' : '');
+        Math.round(width * factor * 25.4 / mm[0]) + ' dpi 相当' + (scale > factor ? '（用紙に合わせて調整）' : '') +
+        (format==='pdf'?'。原寸で印刷するときは、用紙サイズを合わせて倍率を100%にします。':'');
     return factor;
 }
 
@@ -1741,7 +1769,7 @@ async function exportPoster() {
 
 function updateMobile() {
     const host = mobile.matches ? $('mobileLayers') : document.querySelector('.layer-panel');
-    host.append($('layersList'));
+    host.append($('layerBrowser'));
     if (!mobile.matches && currentView === 'layers') showPanel('paper');
     $('actionHint').textContent = mobile.matches ? '文字を2回タップで編集' : '文字をダブルクリックで編集';
 }
@@ -1872,6 +1900,13 @@ function bindControls() {
     $('redoBtn').onclick = () => moveHistory(1);
     $('previewBtn').onclick = togglePreview;
     $('exportBtn').onclick = showExport;
+    for (const button of all('[data-export]')) {
+        button.onclick=()=>{
+            $('exportFormat').value=button.dataset.export;
+            if (button.dataset.export==='pdf') $('exportQuality').value='high';
+            $('exportFormat').dispatchEvent(new Event('change'));
+        };
+    }
     $('preflightBtn').onclick = showPreflight;
     $('reviewExport').onclick = () => {
         $('exportModal').close();

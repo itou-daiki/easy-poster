@@ -175,6 +175,17 @@ p { margin: 0 0 12px; color: var(--muted); }
 .quick button { flex-direction:column; padding:6px 0; font-size:13px; font-weight:500; color:var(--ink); gap:2px; }
 .quick svg { stroke:var(--blue); width:21px; height:21px; }
 .layer-panel { border-top: 1px solid var(--line); padding-top: 14px; }
+.layer-search { position:sticky; top:0; padding:3px 0 6px; background:var(--paper); z-index:1; }
+.layer-search .ui-icon { position:absolute; left:8px; top:13px; width:17px; height:17px; color:var(--muted); pointer-events:none; }
+#layerSearch { width:100%; padding:6px 28px; min-height:37px; font-size:13px; color:var(--ink); background:var(--tint); border:1px solid var(--border); border-radius:5px; }
+#layerSearch:placeholder-shown { padding-right:5px; }
+#layerSearch::placeholder { color:var(--muted); opacity:1; }
+#layerSearch::-webkit-search-cancel-button { display:none; }
+#clearSearch { position:absolute; top:4px; right:1px; width:34px; min-height:35px; padding:0; border:0; background:transparent; font-size:20px; }
+#searchCount { font-size:13px; color:var(--muted); margin:3px 0 6px; }
+#searchResults button { display:grid; gap:3px; width:100%; text-align:left; border-width:0 0 1px; border-radius:0; color:var(--ink); font-size:14px; line-height:1.5; padding:9px 5px; overflow-wrap:anywhere; }
+#searchResults small { font-size:12px; color:var(--deep); }
+#searchResults strong + span { font-weight:400; }
 .layer-item { display:flex; align-items:center; border-left:3px solid transparent; min-height:41px; border-bottom:1px solid var(--line); }
 .layer-item button { border:0; background:transparent; padding:4px; min-height:34px; font-size:13px; color:var(--muted); font-weight:normal; }
 .layer-item :is(.visibility-btn,.delete-btn) { width:27px; flex:none; }
@@ -190,6 +201,7 @@ p { margin: 0 0 12px; color: var(--muted); }
 .layer-children { margin-left: 10px; }
 .layer-children .layer-item { position: relative; padding-left: 14px; }
 .layer-children .layer-name {
+    padding-block:0; margin-block:4px;
     font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden;
 }
@@ -277,6 +289,10 @@ details p { font-size: 13px; }
 #pageNav .has-issue::after { content:""; position:absolute; top:1px; right:1px; width:7px; height:7px; background:var(--error); border-radius:50%; }
 .status-row { color: var(--muted); font-size: 13px; justify-content: space-between; min-height: 32px; gap:4px; flex-wrap:nowrap; }
 #paperInfo { font-family:var(--dit-numeric); font-variant-numeric:tabular-nums; flex:none; }
+#zoomSelection { display:inline-flex; align-items:center; gap:4px; min-height:34px; font-size:13px; padding:3px 8px; flex:none; white-space:nowrap; }
+#zoomSelection .ui-icon { width:17px; height:17px; }
+.status-row:has(#zoomSelection:not([hidden])) #actionHint { display:none; }
+.status-row:has(#zoomSelection:not([hidden])):has(#overflowWarning:not([hidden])) #paperInfo { display:none; }
 #overflowWarning { color: var(--error); min-height: 30px; padding: 0 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #overflowWarning:not([hidden]) ~ #actionHint, .preview #actionHint { display: none; }
 .canvas-wrapper {
@@ -370,11 +386,37 @@ dialog { background: var(--paper); color: var(--ink); width: min(450px,94%); bor
 dialog::backdrop { background: #0a192d88; }
 dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .modal-actions { justify-content: end; margin-top: 14px; }
+#propertiesContent #expandData { display:inline-flex; align-items:center; gap:4px; margin:0 0 0 auto; font-size:13px; min-height:34px; white-space:nowrap; }
+#expandData .ui-icon { width:16px; height:16px; }
+#dataDialog { width:min(930px,96%); max-height:94dvh; }
+.data-columns { display:grid; grid-template-columns:2fr 3fr; gap:20px; }
+.data-columns > div { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.data-columns :is(label,h3) { margin:0; font-size:14px; font-weight:600; color:var(--muted); }
+#dataInput { width:100%; flex:1; min-height:170px; border:1px solid var(--border); background:var(--paper); color:var(--ink); border-radius:4px; font:16px/1.7 var(--dit-numeric); padding:10px; resize:vertical; }
+#dataHelp { margin:0; font-size:13px; }
+#dataPreview { height:clamp(280px,43dvh,440px); padding:12px; overflow:auto; border:1px solid var(--line); border-radius:4px; color:#142944; background:white; color-scheme:light; }
+#dataPreview svg { display:block; width:100%; height:100%; }
+#dataPreview table { width:100%; border-collapse:collapse; font-size:15px; font-variant-numeric:tabular-nums; white-space:pre; }
+#dataPreview :is(td,th) { padding:7px; border:1px solid #cbd9e8; text-align:center; }
+#dataPreview th { background:#e8f2ff; }
+#dataError { color:var(--error); margin:0; }
+#dataError:empty { display:none; }
+#dataDialog .modal-actions { position:sticky; bottom:0; padding:8px 0; margin:6px 0 0; background:var(--paper); }
+@media (max-width:680px) {
+    #dataDialog { padding:14px 14px 4px; }
+    .data-columns { grid-template-columns:minmax(0,1fr); gap:14px; }
+    #dataInput { flex:none; min-height:105px; height:22dvh; }
+    #dataPreview { height:26dvh; min-height:140px; padding:6px; }
+    #dataDialog button { flex:1; min-height:44px; }
+}
 #exportModal { width: min(540px, 94%); max-height: 92dvh; overflow: auto; }
 #exportModal p { font-size: 14px; margin: 8px 0; }
 #printBtn { width: 100%; min-height: 44px; margin-top: 12px; }
 #printHint, #exportSize { color: var(--muted); }
-#exportModal .export-options { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
+.export-presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; border-top:1px solid var(--line); padding-top:14px; margin:14px 0 5px; }
+.export-presets button { display:grid; gap:2px; padding:8px 0; font-size:14px; }
+.export-presets button[aria-pressed=true] { color:var(--deep); background:var(--active); border-color:var(--blue); box-shadow:inset 0 -2px var(--blue); }
+.export-presets small { color:var(--muted); font-size:12px; font-weight:500; }
 .export-options label { min-width: 0; }
 .export-options label:only-child, .export-options:has([hidden]) label:first-child { grid-column: 1 / -1; }
 #fitMedia, #fitText, #fitContent { width: 100%; background: var(--tint); border-color: var(--blue); }
@@ -393,15 +435,21 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 #exportIssues button::after { content: '›'; font-size: 20px; line-height: 1; }
 #exportIssues button:focus-visible { outline-offset: -3px; }
 #exportSize { font-variant-numeric: tabular-nums; }
+#exportModal .modal-actions { position:sticky; bottom:0; background:var(--paper); padding-block:6px; margin-top:8px; }
 #exportModal .modal-actions button { font-size: 14px; min-height: 42px; padding-inline: 10px; }
 @media (max-width: 540px) {
     #exportModal { padding: 16px; }
     #exportModal select { font-size: 16px; }
     #exportModal .pair { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); }
-    #exportModal .modal-actions { display: grid; grid-template-columns: 1fr; gap: 7px; }
+    #exportModal .modal-actions { display:grid; grid-template-columns:auto minmax(0,1fr); gap:7px; }
+    #exportModal .modal-actions button { padding-inline:6px; min-height:44px; }
 }
 @media (max-width: 359px) {
-    #exportModal .pair { grid-template-columns: minmax(0,1fr); }
+    #exportModal { padding:12px; }
+    #exportModal p { font-size:13px; }
+    .export-presets { grid-template-columns:1fr 1.2fr 1fr; gap:4px; }
+    .export-presets button { font-size:12px; min-height:44px; align-items:center; }
+    .export-presets small { display:none; }
 }
 #saveStatus.error, #sizeError, #exportWarning { color: var(--error); }
 #notification { position: fixed; z-index: 10; bottom: 15px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; padding: 10px 16px; background: var(--ink); color: var(--paper); font-size: 14px; border-radius: 4px; pointer-events: none; }
@@ -562,6 +610,8 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 .inspector :is(h2,legend,label) { overflow-wrap:anywhere; }
 .inspector fieldset, .pair label { min-width:0; }
 #propertiesContent > h2 { display:flex; align-items:center; gap:8px; }
+#propertiesContent .hidden-layer { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px; font-size:13px; color:var(--deep); background:var(--active); }
+#propertiesContent .hidden-layer button { margin:0; font-size:13px; flex:1; white-space:nowrap; }
 #propertiesContent h2 span { flex:1; font-size:14px; color:var(--deep); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 #propertiesContent input[type=number], .inspector input[type=number], #tableData, #chartData {
     font-family:var(--dit-numeric); font-variant-numeric:tabular-nums;
@@ -597,6 +647,12 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
 #selectionTools [aria-pressed=mixed] { border-bottom:3px solid var(--blue); }
 #spacingTitle { scroll-margin-top:4px; }
 #spacingNote:empty { display:none; }
+@media (min-width:821px) and (min-height:620px) {
+    .library { display:flex; flex-direction:column; padding-bottom:0; }
+    .layer-panel { display:flex; flex-direction:column; min-height:0; }
+    #layerBrowser { overflow-y:auto; scrollbar-width:thin; scroll-padding-top:50px; }
+    #layerSearch:focus-visible { outline-offset:-2px; }
+}
 @media (max-width:1100px) {
     .app-container { padding:0 12px; }
     .header-content { gap:10px; }
@@ -646,6 +702,10 @@ dialog h2 { border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
     .inspector-tabs { margin-bottom:8px; }
     .section-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
     [data-view=layers] { display:block; }
+    .layer-search { top:43px; }
+    #layerSearch { font-size:16px; min-height:42px; }
+    #clearSearch { min-height:40px; width:38px; }
+    .layer-search .ui-icon { top:15px; }
     .inspector :is(input[type],select,textarea), .inspector textarea { font-size:16px; }
     .choices { grid-template-columns:repeat(3,1fr); }
     .layer-item button { min-height:42px; }

@@ -61,7 +61,15 @@
                 </div>
                 <div class="layer-panel">
                     <h2>配置した要素</h2>
-                    <div id="layersList"></div>
+                    <div id="layerBrowser">
+                        <div class="layer-search">
+                            <input id="layerSearch" type="search" aria-label="要素を検索" placeholder="見出し・本文・図表を検索" autocomplete="off" enterkeyhint="search">
+                            <button id="clearSearch" aria-label="検索をクリア" hidden>×</button>
+                        </div>
+                        <p id="searchCount" role="status" hidden></p>
+                        <div id="searchResults" hidden></div>
+                        <div id="layersList"></div>
+                    </div>
                 </div>
             </aside>
             <section class="workspace" aria-label="ポスター">
@@ -84,6 +92,7 @@
                 <div class="status-row">
                     <span id="paperInfo"></span>
                     <button id="overflowWarning" hidden aria-live="polite"></button>
+                    <button id="zoomSelection" hidden></button>
                     <button id="panBtn" aria-pressed="false" hidden>紙面を移動</button>
                     <span id="actionHint">文字をダブルクリックで編集</span>
                 </div>
@@ -243,6 +252,25 @@
         <a href="https://inquiry-studio.dit-lab.jp/" target="_blank" rel="noopener noreferrer">Inquiry Studioを開く ↗</a>
         <form method="dialog" class="modal-actions"><button>閉じる</button></form>
     </dialog>
+    <dialog id="dataDialog" aria-labelledby="dataHeading">
+        <h2 id="dataHeading"></h2>
+        <div class="data-columns">
+            <div class="data-source">
+                <label for="dataInput">データを入力</label>
+                <textarea id="dataInput" autofocus spellcheck="false" autocapitalize="off" wrap="off" aria-describedby="dataHelp dataError"></textarea>
+                <p id="dataHelp" class="howto"></p>
+            </div>
+            <div class="data-preview">
+                <h3 id="dataSummary">プレビュー</h3>
+                <div id="dataPreview"></div>
+                <p id="dataError" role="alert"></p>
+            </div>
+        </div>
+        <form method="dialog" class="modal-actions">
+            <button>キャンセル</button>
+            <button type="button" id="dataApply" class="btn-primary">反映する</button>
+        </form>
+    </dialog>
     <dialog id="newDialog" aria-labelledby="templateHeading" aria-describedby="templateHelp">
         <h2 id="templateHeading">新しいポスターのひな形</h2>
         <p id="templateHelp">見出しや配色は後から変更できます。</p>
@@ -311,8 +339,13 @@
         <div id="exportIssues"></div>
         <button id="printBtn" aria-describedby="printHint">印刷・PDF保存</button>
         <p id="printHint">文字を選択できるPDFは、印刷画面で保存します。</p>
+        <div class="export-presets" role="group" aria-label="印刷・編集の目的で選ぶ">
+            <button data-export="pdf">印刷用PDF<small>別の端末で印刷</small></button>
+            <button data-export="pptx">PowerPoint<small>スライドで編集</small></button>
+            <button data-export="canva">Canva<small>取り込んで編集</small></button>
+        </div>
         <div class="pair export-options">
-        <label>ダウンロード形式
+        <label>ファイル形式
         <select id="exportFormat">
             <option value="png">PNG</option>
             <option value="jpg">JPEG</option>

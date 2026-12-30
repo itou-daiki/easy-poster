@@ -1499,3 +1499,135 @@ test('参照した図の誤削除と非表示を両面で確認し、全角の�
     assert.deepEqual(await p.evaluate(()=>inspectPoster().issues),[]);
     assert.equal(await p.evaluate(()=>inspectPoster().printIssues.length),0);
 });
+
+test('スマホで選択したグラフを拡大し、表示だけを元に戻せる', async t => {
+    const p=await open(t,390,{hasTouch:true});
+    await p.tap('#addChartBtn');
+    const chart=p.locator('.poster-element.selected');
+    const initial=await chart.boundingBox();
+    const oldScale=await p.textContent('#zoomValue');
+    await p.getByRole('button',{name:'選択を拡大'}).tap();
+    const enlarged=await chart.boundingBox(), view=await p.locator('.canvas-wrapper').boundingBox();
+    assert.ok(enlarged.width>initial.width*1.7);
+    assert.ok(enlarged.x>=view.x && enlarged.x+enlarged.width<=view.x+view.width);
+    assert.ok(enlarged.y>=view.y && enlarged.y+enlarged.height<=view.y+view.height);
+    await p.tap('#previewBtn');
+    assert.ok(await p.getByRole('button',{name:'表示を戻す'}).isHidden());
+    await p.tap('#previewBtn');
+    await p.getByRole('button',{name:'表示を戻す'}).tap();
+    assert.equal(await p.textContent('#zoomValue'),oldScale);
+    const back=await chart.boundingBox();
+    assert.ok(Math.abs(back.y-initial.y)<2 && Math.abs(back.x-initial.x)<2);
+    await p.tap('#undoBtn');
+    assert.equal(await p.locator('#posterCanvas .poster-element.chart').count(),0);
+    assert.ok(await p.isDisabled('#undoBtn'));
+});
+
+test('配置した要素を本文と図番号から両方の用紙で検索し、該当箇所へ移動できる',async t=>{
+    const p=await open(t);
+    await p.click('#sampleBtn');
+    const find=p.getByRole('searchbox',{name:'要素を検索'});
+    await find.fill('発射台');
+    const result=p.getByRole('button',{name:/2枚目.*発射台/});
+    assert.ok(await result.isVisible());
+    await result.click();
+    assert.equal(await p.getAttribute('#sheet2','aria-pressed'),'true');
+    assert.match(await p.inputValue('#sectionContent'),/発射台/);
+    assert.equal(await find.inputValue(),'');
+    await find.fill('図２');
+    await find.press('Enter');
+    assert.equal(await p.getAttribute('#sheet1','aria-pressed'),'true');
+    assert.ok(await p.locator('.poster-element.chart.selected').isVisible());
+    assert.ok(await p.isVisible('#chartData'));
+    await find.fill('見つからない語');
+    assert.ok(await p.getByText('一致する要素がありません').isVisible());
+    await p.getByRole('button',{name:'検索をクリア'}).click();
+    assert.ok(await p.locator('#layersList .active').isVisible());
+    await p.click('#undoBtn');
+    assert.ok(await p.isHidden('#sheet2'));
+});
+
+test('広く入力でグラフの描画を確認してから反映し、表のカンマ区切りを守る',async t=>{
+    const p=await open(t,375,{hasTouch:true});
+    await p.tap('#addChartBtn');
+    const original=await p.inputValue('#chartData');
+    const popup=p.getByRole('dialog');
+    const openWide=()=>p.getByRole('button',{name:'広く入力'}).tap();
+    const change=value=>popup.getByRole('textbox').fill(value);
+    const apply=popup.getByRole('button',{name:'反映する'});
+    await openWide();
+    await change('地点,照度\n教室,未測定');
+    assert.ok(await apply.isDisabled());
+    assert.match(await popup.textContent(),/数値/);
+    const data='地点,照度\n教室,450\n廊下,315';
+    await change(data);
+    assert.match(await popup.locator('svg').last().textContent(),/廊下/);
+    assert.equal(await p.inputValue('#chartData'),original);
+    await popup.getByRole('button',{name:'キャンセル'}).tap();
+    assert.equal(await p.inputValue('#chartData'),original);
+    await openWide();
+    await change(data);
+    await apply.tap();
+    assert.equal(await p.inputValue('#chartData'),data);
+    await p.tap('#undoBtn');
+    assert.equal(await p.inputValue('#chartData'),original);
+    await p.tap('#addTableBtn');
+    await openWide();
+    await change('地点\t照度\n教室\t450');
+    assert.ok(await apply.isDisabled());
+    assert.match(await popup.textContent(),/半角カンマ/);
+    await change(data);
+    assert.equal(await popup.locator('tr').count(),3);
+    await apply.tap();
+    assert.equal(await p.inputValue('#tableData'),data);
+});
+
+test('スマホで隠した図表を検索し、内容を確認してから再表示する',async t=>{
+    const p=await open(t,360,{hasTouch:true});
+    await p.tap('#addTableBtn');
+    await p.fill('#tableData','分類,件数\n通学路,16\n防災,12');
+    await p.tap('[data-view=layers]');
+    await p.tap('#layersList .active .visibility-btn');
+    const find=p.getByRole('searchbox',{name:'要素を検索'});
+    await find.fill('通学路');
+    await p.getByRole('button',{name:/非表示.*通学路/}).tap();
+    assert.ok(await p.locator('#posterCanvas .table').isHidden());
+    await p.getByRole('button',{name:'紙面に再表示'}).tap();
+    assert.ok(await p.locator('#posterCanvas .table').isVisible());
+    assert.ok(await p.getByRole('button',{name:'紙面に再表示'}).isHidden());
+    await p.tap('#undoBtn');
+    assert.ok(await p.locator('#posterCanvas .table').isHidden());
+});
+
+test('学校へ持ち出すPDFと編集用の2形式を出力画面から選べ、出力範囲と確認内容が連動する',async t=>{
+    const p=await open(t,390,{hasTouch:true});
+    await p.tap('#sampleBtn');
+    await p.tap('#sheet2');
+    await p.tap('#exportBtn');
+    const choices=p.getByRole('group',{name:'印刷・編集の目的で選ぶ'});
+    for (const [name,value] of [['印刷用PDF','pdf'],['PowerPoint','pptx'],['Canva','canva']]) {
+        const button=choices.getByRole('button',{name});
+        await button.tap();
+        assert.equal(await button.getAttribute('aria-pressed'),'true');
+        assert.equal(await p.inputValue('#exportFormat'),value);
+        assert.match(await p.innerText('#confirmExport'),/2枚とも/);
+        assert.equal(await p.isVisible('#qualityLabel'),value==='pdf');
+        if(value==='pdf') assert.match(await p.innerText('#exportSize'),/100%/);
+    }
+    await p.selectOption('#exportFormat','png');
+    assert.equal(await choices.locator('[aria-pressed=true]').count(),0);
+    assert.match(await p.innerText('#confirmExport'),/2枚目/);
+});
+
+test('小型スマホで保存形式を切り替えてもダウンロードボタンが画面に残る',async t=>{
+    const p=await open(t,320,{hasTouch:true,viewport:{width:320,height:640}});
+    await p.tap('#sampleBtn');
+    await p.tap('#exportBtn');
+    for (const format of ['canva','pdf','pptx']) {
+        await p.tap('[data-export='+format+']');
+        const btn=await p.locator('#confirmExport').boundingBox();
+        const dialog=await p.locator('#exportModal').boundingBox();
+        assert.ok(btn.y+btn.height<=Math.min(640,dialog.y+dialog.height)+1);
+        assert.equal(await p.locator('#exportModal').evaluate(el=>el.scrollWidth-el.clientWidth),0);
+    }
+});
